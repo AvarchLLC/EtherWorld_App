@@ -32,6 +32,21 @@ enum Configuration {
 
         throw Error.invalidValue
     }
+    nonisolated static func sanitizeURL(_ raw: String) -> String {
+        raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
+            .replacingOccurrences(of: "\\/", with: "/")
+            .trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    nonisolated static func urlValue(for key: String) -> String? {
+        guard let raw: String = try? value(for: key) else {
+            return nil
+        }
+        let cleaned = sanitizeURL(raw)
+        return cleaned.isEmpty ? nil : cleaned
+    }
 }
 
 extension Configuration {
@@ -40,12 +55,12 @@ extension Configuration {
     }
 
     nonisolated static var ghostBaseURL: String {
-        return (try? value(for: "GhostBaseURL")) ?? "https://etherworld.co"
+        return urlValue(for: "GhostBaseURL") ?? "https://etherworld.co"
     }
 
     nonisolated static var supabaseURL: String {
         // Intentionally no in-code default. Provide via Info.plist/build settings.
-        return (try? value(for: "SupabaseURL")) ?? ""
+        return urlValue(for: "SupabaseURL") ?? ""
     }
 
     nonisolated static var supabaseAnonKey: String {

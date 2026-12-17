@@ -8,11 +8,8 @@ final class NetworkManager {
     
     private var baseURLString: String {
         // Prefer a configured backend URL (e.g. https://your-app.railway.app)
-        if let configured: String = try? Configuration.value(for: "OTPBackendBaseURL") {
-            let trimmed = configured.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !trimmed.isEmpty {
-                return trimmed
-            }
+        if let configured = Configuration.urlValue(for: "OTPBackendBaseURL") {
+            return configured
         }
         // Default to Railway production backend URL (same service as main app)
         return "https://etherworldapp-production.up.railway.app"

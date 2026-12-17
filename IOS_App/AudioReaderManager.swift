@@ -48,6 +48,8 @@ final class AudioReaderManager: NSObject, ObservableObject {
 
         // If we are resuming the same article that was paused, just continue.
         if currentArticleId == article.id, isPaused {
+            configureAudioSession()
+            try? AVAudioSession.sharedInstance().setActive(true)
             synthesizer.continueSpeaking()
             isPaused = false
             isPlaying = true
@@ -61,6 +63,7 @@ final class AudioReaderManager: NSObject, ObservableObject {
         totalCharacters = max(text.count, 1)
         spokenCharacters = 0
         progress = 0
+        configureAudioSession()
         try? AVAudioSession.sharedInstance().setActive(true)
 
         let utterance = AVSpeechUtterance(string: text)
@@ -82,6 +85,8 @@ final class AudioReaderManager: NSObject, ObservableObject {
 
     func resume() {
         guard synthesizer.isPaused else { return }
+        configureAudioSession()
+        try? AVAudioSession.sharedInstance().setActive(true)
         synthesizer.continueSpeaking()
         isPaused = false
         isPlaying = true

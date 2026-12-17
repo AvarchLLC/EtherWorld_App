@@ -84,7 +84,11 @@ final class AuthorProfileViewModel: ObservableObject {
     
     private func loadAuthorArticles(slug: String) async {
         do {
-            let articlesURL = "\(baseURL)/ghost/api/v3/content/posts/?key=\(apiKey)&filter=authors:\(slug)+visibility:public&include=authors,tags&fields=id,slug,title,html,feature_image,published_at,reading_time,visibility"
+            var allowed = CharacterSet.urlQueryAllowed
+            allowed.remove(charactersIn: "+&=")
+            let rawFilter = "authors:\(slug)+visibility:public"
+            let encodedFilter = rawFilter.addingPercentEncoding(withAllowedCharacters: allowed) ?? rawFilter
+            let articlesURL = "\(baseURL)/ghost/api/v3/content/posts/?key=\(apiKey)&filter=\(encodedFilter)&include=authors,tags&fields=id,slug,title,html,feature_image,published_at,reading_time,visibility"
             guard let url = URL(string: articlesURL) else { return }
             
             let (data, _) = try await URLSession.shared.data(from: url)

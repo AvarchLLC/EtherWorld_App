@@ -106,7 +106,9 @@ struct GhostArticleService: PaginatedArticleService {
         var urlString = "\(baseURL)/ghost/api/v3/content/posts/?key=\(apiKey)&include=authors,tags&fields=id,slug,title,html,excerpt,custom_excerpt,feature_image,published_at,reading_time,visibility&page=\(page)&limit=\(limit)&order=published_at%20desc"
         
         if let filter = filter {
-            let encodedFilter = filter.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? filter
+            var allowed = CharacterSet.urlQueryAllowed
+            allowed.remove(charactersIn: "+&=")
+            let encodedFilter = filter.addingPercentEncoding(withAllowedCharacters: allowed) ?? filter
             urlString += "&filter=\(encodedFilter)"
         }
         
