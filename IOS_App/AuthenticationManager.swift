@@ -11,6 +11,7 @@ final class AuthenticationManager: ObservableObject {
     @Published private(set) var currentUser: User?
     @Published var isLoading: Bool = false
     @Published var errorMessage: String?
+    @Published var deleteAccountError: String?
     @Published var otpSent: Bool = false
     
     private let tokenKey = "authToken"
@@ -377,28 +378,85 @@ final class AuthenticationManager: ObservableObject {
         currentUser = nil
     }
 
-    func deleteAccount() async {
+    @discardableResult
+    func deleteAccount() async -> Bool {
+        let storedToken = KeychainHelper.shared.get(forKey: tokenKey)
+        let hasStoredToken = storedToken.map { !$0.isEmpty } ?? false
+
         #if canImport(FirebaseAuth)
-        guard let user = FirebaseAuth.Auth.auth().currentUser else { return }
+        let firebaseUser = FirebaseAuth.Auth.auth().currentUser
+        #else
+        let firebaseUser: AnyObject? = nil
+        #endif
+
+        guard hasStoredToken || firebaseUser != nil else {
+            deleteAccountError = "No active session found. Please sign in again."
+            return false
+        }
+
         isLoading = true
+        deleteAccountError = nil
         defer { isLoading = false }
-        
-        do {
-            try await user.delete()
-            print("✅ Account deleted successfully from Firebase")
-            logout()
-        } catch {
-            errorMessage = "Deletion failed: \(error.localizedDescription)"
-            print("❌ Firebase account deletion error: \(error)")
-            
-            // If it requires recent login, show specific error
-            if (error as NSError).code == AuthErrorCode.requiresRecentLogin.rawValue {
-                errorMessage = "Please sign out and sign back in before deleting your account for security reasons."
+
+        // Email OTP accounts authenticate against the backend session API;
+        // Apple/Google accounts authenticate via Firebase and only hold a Firebase ID token.
+        let isBackendSessionUser = (currentUser?.authProvider == .email) || (firebaseUser == nil && hasStoredToken)
+
+        if isBackendSessionUser, let token = storedToken, !token.isEmpty {
+            do {
+                try await NetworkManager.shared.deleteAccount(token: token)
+            } catch {
+                if let networkError = error as? NetworkManager.NetworkError {
+                    switch networkError {
+                    case .serverError(let message):
+                        deleteAccountError = message
+                    case .unauthorized:
+                        deleteAccountError = "Your session has expired. Please sign in again before deleting your account."
+                    default:
+                        deleteAccountError = "Could not delete your account. Please try again."
+                    }
+                } else {
+                    deleteAccountError = "Could not delete your account: \(error.localizedDescription)"
+                }
+                print("❌ Backend account deletion error: \(error)")
+                return false
             }
         }
-        #else
-        logout()
+
+        #if canImport(FirebaseAuth)
+        if let firebaseUser {
+            if !isBackendSessionUser {
+                let idToken = (try? await firebaseUser.getIDToken()) ?? storedToken
+                if let idToken, !idToken.isEmpty {
+                    _ = try? await NetworkManager.shared.deleteAccount(token: idToken)
+                }
+            }
+
+            do {
+                try await firebaseUser.delete()
+                print("✅ Account deleted successfully from Firebase")
+            } catch {
+                print("⚠️ Firebase user deletion failed: \(error)")
+            }
+        }
         #endif
+
+        clearLocalAccountData()
+        logout()
+        return true
+    }
+
+    private func clearLocalAccountData() {
+        if let bundleId = Bundle.main.bundleIdentifier {
+            UserDefaults.standard.removePersistentDomain(forName: bundleId)
+        }
+        _ = KeychainHelper.shared.delete(forKey: tokenKey)
+        UserDefaults.standard.removeObject(forKey: userKey)
+
+        URLCache.shared.removeAllCachedResponses()
+        if let cacheURL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first {
+            try? FileManager.default.removeItem(at: cacheURL.appendingPathComponent("articles-cache.json"))
+        }
     }
     
     private func loadUserData() {

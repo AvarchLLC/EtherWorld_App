@@ -152,6 +152,38 @@ final class NetworkManager {
             throw NetworkError.serverError("Failed to revoke session")
         }
     }
+
+    func deleteAccount(token: String) async throws {
+        guard let url = URL(string: "https://etherworld.co/auth/account") else {
+            throw NetworkError.invalidURL
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "DELETE"
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw NetworkError.invalidResponse
+        }
+
+        guard httpResponse.statusCode == 200 else {
+            if let serverMessage = decodeServerError(data) {
+                throw NetworkError.serverError(serverMessage)
+            }
+            if httpResponse.statusCode == 401 {
+                throw NetworkError.unauthorized
+            }
+            throw NetworkError.serverError("Failed to delete account (HTTP \(httpResponse.statusCode))")
+        }
+
+        struct DeleteResponse: Codable { let deleted: Bool }
+        if let decoded = try? makeDecoder().decode(DeleteResponse.self, from: data), !decoded.deleted {
+            throw NetworkError.serverError("Failed to delete account")
+        }
+    }
     
     // MARK: - Newsletter Subscription
     

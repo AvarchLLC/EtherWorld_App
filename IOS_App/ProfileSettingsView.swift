@@ -138,12 +138,9 @@ struct ProfileSettingsView: View {
                         } label: {
                             Label(LocalizedStringKey("profile.signOut"), systemImage: "rectangle.portrait.and.arrow.right")
                         }
+                        .disabled(authManager.isLoading)
                         
-                        Button(role: .destructive) {
-                            showingDeleteConfirmation = true
-                        } label: {
-                            Label(LocalizedStringKey("profile.deleteAccount"), systemImage: "trash")
-                        }
+                        DeleteAccountRow(showingConfirmation: $showingDeleteConfirmation)
                     } header: {
                         Text(LocalizedStringKey("profile.dangerZone"))
                     } footer: {
@@ -161,14 +158,7 @@ struct ProfileSettingsView: View {
             } message: {
                 Text(LocalizedStringKey("profile.signOutConfirm"))
             }
-            .alert(LocalizedStringKey("profile.deleteAccount"), isPresented: $showingDeleteConfirmation) {
-                Button(role: .cancel) { } label: { Text(LocalizedStringKey("common.cancel")) }
-                Button(role: .destructive) {
-                    deleteAccount()
-                } label: { Text(LocalizedStringKey("profile.deleteAccount")) }
-            } message: {
-                Text(LocalizedStringKey("profile.deleteConfirm"))
-            }
+            .accountDeletionAlerts(isPresented: $showingDeleteConfirmation, authManager: authManager)
             .sheet(isPresented: $showingExportSheet) {
                 DataExportView()
             }
@@ -194,21 +184,60 @@ struct ProfileSettingsView: View {
         case .google: return "Google"
         }
     }
-    
-    private func deleteAccount() {
-        Task {
-            // Clear all local data
-            UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier!)
-            _ = KeychainHelper.shared.delete(forKey: "authToken")
-            
-            // Clear caches
-            URLCache.shared.removeAllCachedResponses()
-            let cacheURL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first!
-            try? FileManager.default.removeItem(at: cacheURL.appendingPathComponent("articles-cache.json"))
-            
-            // Logout & Delete from Firebase
-            await authManager.deleteAccount()
+}
+
+struct DeleteAccountRow: View {
+    @EnvironmentObject var authManager: AuthenticationManager
+    @Binding var showingConfirmation: Bool
+
+    var body: some View {
+        Button(role: .destructive) {
+            showingConfirmation = true
+        } label: {
+            HStack {
+                Label(LocalizedStringKey("profile.deleteAccount"), systemImage: "trash")
+                if authManager.isLoading {
+                    Spacer()
+                    ProgressView()
+                }
+            }
         }
+        .disabled(authManager.isLoading)
+    }
+}
+
+private struct AccountDeletionAlertsModifier: ViewModifier {
+    @Binding var isPresented: Bool
+    @ObservedObject var authManager: AuthenticationManager
+
+    private var errorBinding: Binding<Bool> {
+        Binding(
+            get: { authManager.deleteAccountError != nil },
+            set: { if !$0 { authManager.deleteAccountError = nil } }
+        )
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .alert(LocalizedStringKey("profile.deleteAccount"), isPresented: $isPresented) {
+                Button(role: .cancel) { } label: { Text(LocalizedStringKey("common.cancel")) }
+                Button(role: .destructive) {
+                    Task { await authManager.deleteAccount() }
+                } label: { Text(LocalizedStringKey("profile.deleteAccount")) }
+            } message: {
+                Text(LocalizedStringKey("profile.deleteConfirm"))
+            }
+            .alert("Account Deletion Failed", isPresented: errorBinding) {
+                Button("OK", role: .cancel) { authManager.deleteAccountError = nil }
+            } message: {
+                Text(authManager.deleteAccountError ?? "")
+            }
+    }
+}
+
+extension View {
+    func accountDeletionAlerts(isPresented: Binding<Bool>, authManager: AuthenticationManager) -> some View {
+        modifier(AccountDeletionAlertsModifier(isPresented: isPresented, authManager: authManager))
     }
 }
 

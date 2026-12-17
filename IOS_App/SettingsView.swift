@@ -14,6 +14,7 @@ struct SettingsView: View {
     @AppStorage("feedMode") private var feedModeRaw: String = FeedMode.personalized.rawValue
     @State private var showingPrivacyPolicy = false
     @State private var showingLogoutConfirmation = false
+    @State private var showingDeleteConfirmation = false
     @Environment(\.openURL) private var openURL
     @Environment(\.dismiss) private var dismiss
 
@@ -287,33 +288,40 @@ struct SettingsView: View {
                 }
                 
                 // Account Section
-                Section {
-                    if let user = authManager.currentUser {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(LocalizedStringKey("settings.account.signedInAs"))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            Text(user.email)
-                                .font(.subheadline)
-                                .fontWeight(.medium)
+                if authManager.isAuthenticated {
+                    Section {
+                        if let user = authManager.currentUser {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(LocalizedStringKey("settings.account.signedInAs"))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                Text(user.email)
+                                    .font(.subheadline)
+                                    .fontWeight(.medium)
+                            }
+                            .padding(.vertical, 4)
                         }
-                        .padding(.vertical, 4)
-                    }
-                    
-                    Button(role: .destructive) {
-                        showingLogoutConfirmation = true
-                    } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: "rectangle.portrait.and.arrow.right")
-                                .foregroundStyle(.red)
-                                .frame(width: 28)
-                                .font(.system(size: 16))
-                            Text(LocalizedStringKey("settings.account.signOut"))
-                                .fontWeight(.medium)
+                        
+                        Button(role: .destructive) {
+                            showingLogoutConfirmation = true
+                        } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: "rectangle.portrait.and.arrow.right")
+                                    .foregroundStyle(.red)
+                                    .frame(width: 28)
+                                    .font(.system(size: 16))
+                                Text(LocalizedStringKey("settings.account.signOut"))
+                                    .fontWeight(.medium)
+                            }
                         }
+                        .disabled(authManager.isLoading)
+
+                        DeleteAccountRow(showingConfirmation: $showingDeleteConfirmation)
+                    } header: {
+                        Text(LocalizedStringKey("settings.account.section"))
+                    } footer: {
+                        Text(LocalizedStringKey("profile.deleteWarning"))
                     }
-                } header: {
-                    Text(LocalizedStringKey("settings.account.section"))
                 }
                 
                 // Offline & Cache Section
@@ -363,6 +371,7 @@ struct SettingsView: View {
             } message: {
                 Text(LocalizedStringKey("profile.signOutConfirm"))
             }
+            .accountDeletionAlerts(isPresented: $showingDeleteConfirmation, authManager: authManager)
         }
     }
     
