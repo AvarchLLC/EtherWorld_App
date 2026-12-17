@@ -74,9 +74,19 @@ struct GhostArticleService: PaginatedArticleService {
     }
     
     func searchArticles(query: String) async throws -> [Article] {
-        // Ghost CMS filter syntax for search (approximated)
-        let filter = "tag:lang-en+visibility:public+(title:~'\(query)'|custom_excerpt:~'\(query)')"
-        return try await fetchArticlesWithFilter(filter, page: 1, limit: 20)
+        let normalizedQuery = query
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+            .replacingOccurrences(of: "'", with: "\\'")
+        guard !normalizedQuery.isEmpty else { return [] }
+
+        let primaryFilter = "tag:lang-en+visibility:public+(title:~'\(normalizedQuery)',custom_excerpt:~'\(normalizedQuery)')"
+        let articles = try await fetchArticlesWithFilter(primaryFilter, page: 1, limit: 20)
+        if articles.isEmpty {
+            let fallbackFilter = "visibility:public+(title:~'\(normalizedQuery)',custom_excerpt:~'\(normalizedQuery)')"
+            return try await fetchArticlesWithFilter(fallbackFilter, page: 1, limit: 20)
+        }
+        return articles
     }
 
     func fetchArticles() async throws -> [Article] {
@@ -106,8 +116,7 @@ struct GhostArticleService: PaginatedArticleService {
         var urlString = "\(baseURL)/ghost/api/v3/content/posts/?key=\(apiKey)&include=authors,tags&fields=id,slug,title,html,excerpt,custom_excerpt,feature_image,published_at,reading_time,visibility&page=\(page)&limit=\(limit)&order=published_at%20desc"
         
         if let filter = filter {
-            var allowed = CharacterSet.urlQueryAllowed
-            allowed.remove(charactersIn: "+&=")
+            let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
             let encodedFilter = filter.addingPercentEncoding(withAllowedCharacters: allowed) ?? filter
             urlString += "&filter=\(encodedFilter)"
         }
