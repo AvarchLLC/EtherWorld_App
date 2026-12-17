@@ -224,9 +224,181 @@ struct DynamicHTMLContentView: View {
     }
 }
 
+private enum ArticleHTMLRenderer {
+    static func resolvedThemeClass(appThemeRaw: String, colorScheme: ColorScheme) -> String {
+        let hasStoredTheme = UserDefaults.standard.string(forKey: "appTheme") != nil
+        let theme = hasStoredTheme ? (AppTheme(rawValue: appThemeRaw) ?? .system) : AppTheme.fromUserDefaults()
+        switch theme {
+        case .dark:
+            return "theme-dark"
+        case .light:
+            return "theme-light"
+        case .system:
+            return colorScheme == .dark ? "theme-dark" : "theme-light"
+        }
+    }
+
+    static func wrapTables(in html: String) -> String {
+        guard let regex = try? NSRegularExpression(
+            pattern: "<table\\b[^>]*>.*?</table>",
+            options: [.caseInsensitive, .dotMatchesLineSeparators]
+        ) else {
+            return html
+        }
+        let range = NSRange(html.startIndex..<html.endIndex, in: html)
+        return regex.stringByReplacingMatches(
+            in: html,
+            options: [],
+            range: range,
+            withTemplate: "<div class=\"table-wrap\" style=\"overflow-x:auto\">$0</div>"
+        )
+    }
+
+    static func wrapHTMLDocument(bodyHTML: String, themeClass: String) -> String {
+        let processedBody = wrapTables(in: bodyHTML)
+        return """
+        <html>
+        <head>
+            <meta charset="UTF-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1.0">
+            <style>
+                body {
+                    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto;
+                    font-size: 16px;
+                    line-height: 1.6;
+                    margin: 0;
+                    padding: 10px;
+                    color: #333333;
+                }
+                img { max-width: 100%; height: auto; display: block; margin: 12px 0; }
+                a { color: #007AFF; }
+                h1, h2, h3, h4 { color: #111111; }
+                h1 { font-size: 1.625em; font-weight: 700; line-height: 1.25; margin: 24px 0 12px; }
+                h2 { font-size: 1.375em; font-weight: 700; line-height: 1.3; margin: 20px 0 10px; }
+                h3 { font-size: 1.15em; font-weight: 600; line-height: 1.35; margin: 16px 0 8px; }
+                h4 { font-size: 1.0em; font-weight: 600; line-height: 1.4; margin: 14px 0 6px; }
+                p { margin: 10px 0; }
+                strong { color: #111111; }
+                em { color: #333333; }
+                ul, ol { margin: 10px 0; padding-left: 24px; }
+                li { margin: 6px 0; }
+                hr { border: none; border-top: 1px solid #d0d7de; margin: 20px 0; }
+                blockquote {
+                    margin: 14px 0;
+                    padding: 10px 14px;
+                    border-left: 3px solid #007AFF;
+                    background-color: #f5f7fa;
+                    color: #444444;
+                    border-radius: 0 6px 6px 0;
+                }
+                code {
+                    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+                    font-size: 0.875em;
+                    background-color: #f2f4f7;
+                    padding: 2px 5px;
+                    border-radius: 4px;
+                }
+                pre {
+                    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+                    font-size: 0.875em;
+                    line-height: 1.5;
+                    background-color: #f2f4f7;
+                    padding: 12px 14px;
+                    border-radius: 8px;
+                    overflow-x: auto;
+                    -webkit-overflow-scrolling: touch;
+                    margin: 14px 0;
+                }
+                pre code { background: none; padding: 0; border-radius: 0; font-size: inherit; }
+                .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 14px 0; }
+                table { width: 100%; border-collapse: collapse; font-size: 0.9375em; }
+                th, td { border: 1px solid #d0d7de; padding: 8px 12px; text-align: left; vertical-align: top; }
+                th { background-color: #f4f6f8; font-weight: 600; color: #111111; }
+
+                body.theme-dark { color: #e0e0e0; }
+                body.theme-dark a { color: #64B5F6; }
+                body.theme-dark h1,
+                body.theme-dark h2,
+                body.theme-dark h3,
+                body.theme-dark h4 { color: #ffffff; }
+                body.theme-dark strong { color: #f0f0f0; }
+                body.theme-dark em { color: #e0e0e0; }
+                body.theme-dark hr { border-top-color: #3a3d42; }
+                body.theme-dark blockquote {
+                    border-left-color: #64B5F6;
+                    background-color: #1e2228;
+                    color: #c8cdd4;
+                }
+                body.theme-dark code { background-color: #25282c; color: #e6edf3; }
+                body.theme-dark pre { background-color: #1b1e23; color: #e6edf3; }
+                body.theme-dark pre code { background: none; }
+                body.theme-dark th,
+                body.theme-dark td { border-color: #3a3d42; }
+                body.theme-dark th { background-color: #25282c; color: #ffffff; }
+
+                @media (prefers-color-scheme: dark) {
+                    body:not(.theme-light) { color: #e0e0e0; }
+                    body:not(.theme-light) a { color: #64B5F6; }
+                    body:not(.theme-light) h1,
+                    body:not(.theme-light) h2,
+                    body:not(.theme-light) h3,
+                    body:not(.theme-light) h4 { color: #ffffff; }
+                    body:not(.theme-light) strong { color: #f0f0f0; }
+                    body:not(.theme-light) em { color: #e0e0e0; }
+                    body:not(.theme-light) hr { border-top-color: #3a3d42; }
+                    body:not(.theme-light) blockquote {
+                        border-left-color: #64B5F6;
+                        background-color: #1e2228;
+                        color: #c8cdd4;
+                    }
+                    body:not(.theme-light) code { background-color: #25282c; color: #e6edf3; }
+                    body:not(.theme-light) pre { background-color: #1b1e23; color: #e6edf3; }
+                    body:not(.theme-light) pre code { background: none; }
+                    body:not(.theme-light) th,
+                    body:not(.theme-light) td { border-color: #3a3d42; }
+                    body:not(.theme-light) th { background-color: #25282c; color: #ffffff; }
+                }
+            </style>
+            <script>
+                function sendHeight() {
+                    if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.heightHandler) {
+                        window.webkit.messageHandlers.heightHandler.postMessage(document.documentElement.scrollHeight);
+                    }
+                }
+                function attachImageListeners() {
+                    var images = document.querySelectorAll('img');
+                    for (var i = 0; i < images.length; i++) {
+                        var img = images[i];
+                        if (img.complete) {
+                            sendHeight();
+                        } else {
+                            img.addEventListener('load', sendHeight);
+                            img.addEventListener('error', sendHeight);
+                        }
+                    }
+                }
+                window.addEventListener('load', function() {
+                    sendHeight();
+                    attachImageListeners();
+                    setTimeout(sendHeight, 300);
+                });
+                window.addEventListener('resize', sendHeight);
+                if (typeof ResizeObserver !== 'undefined') {
+                    new ResizeObserver(sendHeight).observe(document.body);
+                }
+            </script>
+        </head>
+        <body class="\(themeClass)">\(processedBody)</body>
+        </html>
+        """
+    }
+}
+
 struct WebViewContainer: UIViewRepresentable {
     let html: String
     @Binding var contentHeight: CGFloat
+    @AppStorage("appTheme") private var appThemeRaw: String = AppTheme.system.rawValue
+    @Environment(\.colorScheme) private var colorScheme
 
     private func sanitizeVisiblePercentSpaces(in html: String) -> String {
         // Replace percent-encoded spaces that leaked into rendered text ("%20" or "% 20")
@@ -284,8 +456,10 @@ struct WebViewContainer: UIViewRepresentable {
         webView.navigationDelegate = context.coordinator
         
         let safeBodyHTML = sanitizeVisiblePercentSpaces(in: html)
+        let themeClass = ArticleHTMLRenderer.resolvedThemeClass(appThemeRaw: appThemeRaw, colorScheme: colorScheme)
         context.coordinator.lastLoadedBodyHTML = safeBodyHTML
-        let htmlString = wrapHTMLDocument(bodyHTML: safeBodyHTML)
+        context.coordinator.lastLoadedThemeClass = themeClass
+        let htmlString = ArticleHTMLRenderer.wrapHTMLDocument(bodyHTML: safeBodyHTML, themeClass: themeClass)
         webView.loadHTMLString(htmlString, baseURL: URL(string: "https://etherworld.co"))
         
         return webView
@@ -295,60 +469,12 @@ struct WebViewContainer: UIViewRepresentable {
         // When translation completes, the SwiftUI `html` changes. We must reload
         // the web view, otherwise it will keep showing the initial (English) HTML.
         let safeBodyHTML = sanitizeVisiblePercentSpaces(in: html)
-        guard safeBodyHTML != context.coordinator.lastLoadedBodyHTML else { return }
+        let themeClass = ArticleHTMLRenderer.resolvedThemeClass(appThemeRaw: appThemeRaw, colorScheme: colorScheme)
+        guard safeBodyHTML != context.coordinator.lastLoadedBodyHTML || themeClass != context.coordinator.lastLoadedThemeClass else { return }
         context.coordinator.lastLoadedBodyHTML = safeBodyHTML
-        let htmlString = wrapHTMLDocument(bodyHTML: safeBodyHTML)
+        context.coordinator.lastLoadedThemeClass = themeClass
+        let htmlString = ArticleHTMLRenderer.wrapHTMLDocument(bodyHTML: safeBodyHTML, themeClass: themeClass)
         uiView.loadHTMLString(htmlString, baseURL: URL(string: "https://etherworld.co"))
-    }
-
-    private func wrapHTMLDocument(bodyHTML: String) -> String {
-        """
-        <html>
-        <head>
-            <meta charset=\"UTF-8\">
-            <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">
-            <style>
-                body { 
-                    font-family: -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto; 
-                    font-size: 16px; 
-                    line-height: 1.6; 
-                    margin: 0; 
-                    padding: 10px; 
-                    color: #333333; 
-                }
-                img { max-width: 100%; height: auto; margin: 10px 0; }
-                a { color: #007AFF; }
-                h1, h2, h3 { color: #000000; margin-top: 16px; }
-                p { margin: 10px 0; }
-                strong { color: #111111; }
-                em { color: #333333; }
-
-                @media (prefers-color-scheme: dark) {
-                    body { color: #e0e0e0; }
-                    a { color: #64B5F6; }
-                    h1, h2, h3 { color: #ffffff; }
-                    strong { color: #f0f0f0; }
-                    em { color: #e0e0e0; }
-                }
-            </style>
-            <script>
-                function sendHeight() {
-                    window.webkit.messageHandlers.heightHandler.postMessage(document.documentElement.scrollHeight);
-                }
-                window.addEventListener('load', sendHeight);
-                window.addEventListener('resize', sendHeight);
-                new ResizeObserver(sendHeight).observe(document.body);
-                // Recalculate after images/layout settle
-                window.addEventListener('load', function() {
-                    setTimeout(sendHeight, 50);
-                    setTimeout(sendHeight, 200);
-                    setTimeout(sendHeight, 500);
-                });
-            </script>
-        </head>
-        <body>\(bodyHTML)</body>
-        </html>
-        """
     }
     
     func makeCoordinator() -> Coordinator {
@@ -358,6 +484,7 @@ struct WebViewContainer: UIViewRepresentable {
     class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
         @Binding var contentHeight: CGFloat
         var lastLoadedBodyHTML: String = ""
+        var lastLoadedThemeClass: String = ""
         
         init(contentHeight: Binding<CGFloat>) {
             _contentHeight = contentHeight
@@ -417,6 +544,8 @@ struct WebViewContainer: UIViewRepresentable {
 
 struct HTMLContentView: UIViewRepresentable {
     let html: String
+    @AppStorage("appTheme") private var appThemeRaw: String = AppTheme.system.rawValue
+    @Environment(\.colorScheme) private var colorScheme
 
     private func sanitizeVisiblePercentSpaces(in html: String) -> String {
         var output = ""
@@ -459,59 +588,41 @@ struct HTMLContentView: UIViewRepresentable {
     }
     
     func makeUIView(context: Context) -> WKWebView {
-        let webView = WKWebView()
+        let contentController = WKUserContentController()
+        contentController.add(context.coordinator, name: "heightHandler")
+        let config = WKWebViewConfiguration()
+        config.userContentController = contentController
+
+        let webView = WKWebView(frame: .zero, configuration: config)
         webView.scrollView.isScrollEnabled = false
         webView.scrollView.bounces = false
         webView.isOpaque = false
         webView.backgroundColor = .clear
         
         let safeBodyHTML = sanitizeVisiblePercentSpaces(in: html)
-        let htmlString = """
-        <html>
-        <head>
-            <meta charset="UTF-8">
-            <meta name="viewport" content="width=device-width, initial-scale=1.0">
-            <style>
-                body { 
-                    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto; 
-                    font-size: 16px; 
-                    line-height: 1.6; 
-                    margin: 0; 
-                    padding: 10px; 
-                    color: #333333; 
-                }
-                img { max-width: 100%; height: auto; margin: 10px 0; }
-                a { color: #007AFF; }
-                h1, h2, h3 { color: #000000; margin-top: 16px; }
-                p { margin: 10px 0; }
-
-                @media (prefers-color-scheme: dark) {
-                    body { color: #e0e0e0; }
-                    a { color: #64B5F6; }
-                    h1, h2, h3 { color: #ffffff; }
-                }
-            </style>
-            <script>
-                window.addEventListener('load', function() {
-                    var height = document.body.scrollHeight;
-                    window.webkit.messageHandlers.heightHandler.postMessage(height);
-                });
-            </script>
-        </head>
-        <body>\(safeBodyHTML)</body>
-        </html>
-        """
+        let themeClass = ArticleHTMLRenderer.resolvedThemeClass(appThemeRaw: appThemeRaw, colorScheme: colorScheme)
+        context.coordinator.lastLoadedBodyHTML = safeBodyHTML
+        context.coordinator.lastLoadedThemeClass = themeClass
+        let htmlString = ArticleHTMLRenderer.wrapHTMLDocument(bodyHTML: safeBodyHTML, themeClass: themeClass)
         webView.loadHTMLString(htmlString, baseURL: nil)
-        
-        let coordinator = Coordinator()
-        webView.configuration.userContentController.add(coordinator, name: "heightHandler")
         
         return webView
     }
     
-    func updateUIView(_ uiView: WKWebView, context: Context) {}
+    func updateUIView(_ uiView: WKWebView, context: Context) {
+        let safeBodyHTML = sanitizeVisiblePercentSpaces(in: html)
+        let themeClass = ArticleHTMLRenderer.resolvedThemeClass(appThemeRaw: appThemeRaw, colorScheme: colorScheme)
+        guard safeBodyHTML != context.coordinator.lastLoadedBodyHTML || themeClass != context.coordinator.lastLoadedThemeClass else { return }
+        context.coordinator.lastLoadedBodyHTML = safeBodyHTML
+        context.coordinator.lastLoadedThemeClass = themeClass
+        let htmlString = ArticleHTMLRenderer.wrapHTMLDocument(bodyHTML: safeBodyHTML, themeClass: themeClass)
+        uiView.loadHTMLString(htmlString, baseURL: nil)
+    }
     
     class Coordinator: NSObject, WKScriptMessageHandler {
+        var lastLoadedBodyHTML: String = ""
+        var lastLoadedThemeClass: String = ""
+
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
             // Height message received but we don't need to do anything
             // The content will naturally expand
