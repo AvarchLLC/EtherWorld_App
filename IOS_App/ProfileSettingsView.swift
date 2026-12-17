@@ -6,6 +6,35 @@ struct ProfileSettingsView: View {
     @State private var showingDeleteConfirmation = false
     @State private var showingExportSheet = false
     @State private var showingLoginSheet = false
+    @State private var nameDraft = ""
+    @State private var newsletterDraft = false
+
+    private var trimmedNameDraft: String {
+        nameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var currentServerName: String {
+        (authManager.accountProfile?.name ?? authManager.currentUser?.name ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var newsletterBinding: Binding<Bool> {
+        Binding(
+            get: { newsletterDraft },
+            set: { newValue in
+                let previous = newsletterDraft
+                newsletterDraft = newValue
+                Task {
+                    let ok = await authManager.updateAccountNewsletter(newValue)
+                    if !ok {
+                        newsletterDraft = previous
+                    } else {
+                        HapticFeedback.light()
+                    }
+                }
+            }
+        )
+    }
     
     var body: some View {
         NavigationStack {
@@ -54,6 +83,63 @@ struct ProfileSettingsView: View {
                             Spacer()
                         }
                         .padding(.vertical, 8)
+
+                        if authManager.isBackendSessionUser {
+                            if authManager.isLoadingAccountProfile && !authManager.isBackendAccountAvailable {
+                                HStack(spacing: 10) {
+                                    ProgressView()
+                                        .controlSize(.small)
+                                    Text("Loading profile...")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            } else if authManager.isBackendAccountAvailable {
+                                VStack(alignment: .leading, spacing: 10) {
+                                    HStack(spacing: 8) {
+                                        TextField("Display name", text: $nameDraft)
+                                            .textContentType(.name)
+                                            .textFieldStyle(.roundedBorder)
+                                            .disabled(authManager.isUpdatingAccountProfile)
+                                            .accessibilityIdentifier("profile-name-field")
+
+                                        Button {
+                                            Task {
+                                                let ok = await authManager.updateAccountName(nameDraft)
+                                                if ok {
+                                                    HapticFeedback.light()
+                                                }
+                                            }
+                                        } label: {
+                                            if authManager.isUpdatingAccountProfile {
+                                                ProgressView()
+                                                    .controlSize(.small)
+                                            } else {
+                                                Text("Save")
+                                            }
+                                        }
+                                        .buttonStyle(.borderedProminent)
+                                        .controlSize(.small)
+                                        .disabled(
+                                            trimmedNameDraft.isEmpty ||
+                                            trimmedNameDraft == currentServerName ||
+                                            authManager.isUpdatingAccountProfile
+                                        )
+                                        .accessibilityIdentifier("profile-name-save-button")
+                                    }
+
+                                    Toggle("Newsletter emails", isOn: newsletterBinding)
+                                        .disabled(authManager.isUpdatingAccountProfile)
+                                        .accessibilityIdentifier("profile-newsletter-toggle")
+
+                                    if let profileError = authManager.accountProfileError {
+                                        Text(profileError)
+                                            .font(.caption)
+                                            .foregroundStyle(.red)
+                                    }
+                                }
+                                .padding(.top, 4)
+                            }
+                        }
                     } header: {
                         Text(LocalizedStringKey("profile.title"))
                     }
@@ -166,6 +252,28 @@ struct ProfileSettingsView: View {
                 LoginView()
                     .environmentObject(authManager)
             }
+            .task {
+                syncProfileDrafts()
+                await authManager.refreshBackendAccountProfile()
+            }
+            .onChange(of: authManager.isAuthenticated) { _, isAuthenticated in
+                if isAuthenticated {
+                    syncProfileDrafts()
+                    Task { await authManager.refreshBackendAccountProfile() }
+                }
+            }
+            .onChange(of: authManager.accountProfile) { _, _ in
+                syncProfileDrafts()
+            }
+        }
+    }
+
+    private func syncProfileDrafts() {
+        nameDraft = authManager.accountProfile?.name ?? authManager.currentUser?.name ?? ""
+        if let remoteNewsletter = authManager.accountProfile?.newsletter {
+            newsletterDraft = remoteNewsletter
+        } else {
+            newsletterDraft = UserDefaults.standard.bool(forKey: "newsletterOptIn")
         }
     }
     

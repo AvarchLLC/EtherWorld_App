@@ -184,6 +184,63 @@ final class NetworkManager {
             throw NetworkError.serverError("Failed to delete account")
         }
     }
+
+    // MARK: - Account Profile (Email OTP Backend)
+
+    func fetchAccountProfile(token: String) async throws -> AccountProfile {
+        guard let url = URL(string: "\(EtherWorldAPI.baseURL)/auth/account") else {
+            throw NetworkError.invalidURL
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        return try decodeAccountProfileResponse(response: response, data: data, fallbackMessage: "Failed to load account")
+    }
+
+    func updateAccountProfile(token: String, name: String?, newsletter: Bool?) async throws -> AccountProfile {
+        guard let url = URL(string: "\(EtherWorldAPI.baseURL)/auth/account") else {
+            throw NetworkError.invalidURL
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "PATCH"
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+
+        struct PatchAccountPayload: Encodable {
+            let name: String?
+            let newsletter: Bool?
+        }
+
+        request.httpBody = try JSONEncoder().encode(PatchAccountPayload(name: name, newsletter: newsletter))
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        return try decodeAccountProfileResponse(response: response, data: data, fallbackMessage: "Failed to update account")
+    }
+
+    private func decodeAccountProfileResponse(response: URLResponse, data: Data, fallbackMessage: String) throws -> AccountProfile {
+        if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode == 404 {
+            throw AccountEndpointError.unsupported
+        }
+
+        try EtherWorldAPI.validateResponse(response, data: data, fallbackMessage: fallbackMessage)
+
+        let decoder = EtherWorldAPI.makeISO8601Decoder()
+        if let wrapped = try? decoder.decode(AccountProfileResponse.self, from: data),
+           let user = wrapped.user {
+            return user
+        }
+        if let flat = try? decoder.decode(AccountProfile.self, from: data),
+           flat.id != nil || flat.email != nil || flat.name != nil || flat.newsletter != nil {
+            return flat
+        }
+        throw AccountEndpointError.unsupported
+    }
     
     // MARK: - Newsletter Subscription
     
@@ -229,6 +286,21 @@ struct SessionData: Codable {
     let deviceType: String
     let lastActive: Date
     let location: String?
+}
+
+enum AccountEndpointError: Error {
+    case unsupported
+}
+
+struct AccountProfile: Codable, Equatable {
+    let id: String?
+    let email: String?
+    var name: String?
+    var newsletter: Bool?
+}
+
+struct AccountProfileResponse: Codable {
+    let user: AccountProfile?
 }
 
 func decodeServerError(_ data: Data) -> String? {

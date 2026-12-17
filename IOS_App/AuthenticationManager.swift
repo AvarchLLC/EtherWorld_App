@@ -13,6 +13,11 @@ final class AuthenticationManager: ObservableObject {
     @Published var errorMessage: String?
     @Published var deleteAccountError: String?
     @Published var otpSent: Bool = false
+    @Published private(set) var accountProfile: AccountProfile?
+    @Published private(set) var isBackendAccountAvailable: Bool = false
+    @Published private(set) var isLoadingAccountProfile: Bool = false
+    @Published private(set) var isUpdatingAccountProfile: Bool = false
+    @Published var accountProfileError: String?
     
     private let tokenKey = "authToken"
     private let userKey = "currentUser"
@@ -188,6 +193,7 @@ final class AuthenticationManager: ObservableObject {
             currentUser = user
             UserDefaults.standard.removeObject(forKey: "emailForOTP")
             print("✅ Successfully signed in with OTP: \(normalizedEmail)")
+            Task { await refreshBackendAccountProfile() }
 
             #if canImport(FirebaseAuth)
             if let firebaseToken = authResponse.firebaseToken {
@@ -376,6 +382,9 @@ final class AuthenticationManager: ObservableObject {
         UserDefaults.standard.removeObject(forKey: userKey)
         isAuthenticated = false
         currentUser = nil
+        accountProfile = nil
+        isBackendAccountAvailable = false
+        accountProfileError = nil
     }
 
     var isBackendSessionUser: Bool {
@@ -403,6 +412,141 @@ final class AuthenticationManager: ObservableObject {
         #endif
 
         return hasStoredToken ? storedToken : nil
+    }
+
+    func refreshBackendAccountProfile() async {
+        guard isAuthenticated, isBackendSessionUser else {
+            isBackendAccountAvailable = false
+            accountProfile = nil
+            accountProfileError = nil
+            return
+        }
+        guard let token = await authTokenForBackend() else { return }
+
+        isLoadingAccountProfile = true
+        accountProfileError = nil
+        defer { isLoadingAccountProfile = false }
+
+        do {
+            let profile = try await NetworkManager.shared.fetchAccountProfile(token: token)
+            accountProfile = profile
+            isBackendAccountAvailable = true
+            applyAccountProfileLocally(profile)
+        } catch is AccountEndpointError {
+            isBackendAccountAvailable = false
+            accountProfile = nil
+            accountProfileError = nil
+        } catch is DecodingError {
+            isBackendAccountAvailable = false
+            accountProfile = nil
+            accountProfileError = nil
+        } catch {
+            if isBackendAccountAvailable {
+                accountProfileError = friendlyAccountError(error, fallback: "Could not load account profile.")
+            }
+        }
+    }
+
+    @discardableResult
+    func updateAccountName(_ newName: String) async -> Bool {
+        let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            accountProfileError = "Name cannot be empty."
+            return false
+        }
+        guard isAuthenticated, isBackendSessionUser, isBackendAccountAvailable else { return false }
+        guard let token = await authTokenForBackend() else {
+            accountProfileError = "Session expired. Please sign in again."
+            return false
+        }
+
+        isUpdatingAccountProfile = true
+        accountProfileError = nil
+        defer { isUpdatingAccountProfile = false }
+
+        do {
+            var updated = try await NetworkManager.shared.updateAccountProfile(token: token, name: trimmed, newsletter: nil)
+            if updated.name == nil { updated.name = trimmed }
+            if updated.newsletter == nil { updated.newsletter = accountProfile?.newsletter }
+            accountProfile = updated
+            applyAccountProfileLocally(updated)
+            return true
+        } catch is AccountEndpointError {
+            isBackendAccountAvailable = false
+            accountProfileError = nil
+            return false
+        } catch is DecodingError {
+            isBackendAccountAvailable = false
+            accountProfileError = nil
+            return false
+        } catch {
+            accountProfileError = friendlyAccountError(error, fallback: "Could not update name.")
+            return false
+        }
+    }
+
+    @discardableResult
+    func updateAccountNewsletter(_ subscribed: Bool) async -> Bool {
+        guard isAuthenticated, isBackendSessionUser, isBackendAccountAvailable else { return false }
+        guard let token = await authTokenForBackend() else {
+            accountProfileError = "Session expired. Please sign in again."
+            return false
+        }
+
+        let previousNewsletter = accountProfile?.newsletter
+        accountProfile?.newsletter = subscribed
+        isUpdatingAccountProfile = true
+        accountProfileError = nil
+        defer { isUpdatingAccountProfile = false }
+
+        do {
+            var updated = try await NetworkManager.shared.updateAccountProfile(token: token, name: nil, newsletter: subscribed)
+            if updated.newsletter == nil { updated.newsletter = subscribed }
+            if updated.name == nil { updated.name = accountProfile?.name }
+            accountProfile = updated
+            applyAccountProfileLocally(updated)
+            return true
+        } catch is AccountEndpointError {
+            accountProfile?.newsletter = previousNewsletter
+            isBackendAccountAvailable = false
+            accountProfileError = nil
+            return false
+        } catch is DecodingError {
+            accountProfile?.newsletter = previousNewsletter
+            isBackendAccountAvailable = false
+            accountProfileError = nil
+            return false
+        } catch {
+            accountProfile?.newsletter = previousNewsletter
+            accountProfileError = friendlyAccountError(error, fallback: "Could not update newsletter preference.")
+            return false
+        }
+    }
+
+    private func applyAccountProfileLocally(_ profile: AccountProfile) {
+        if let newsletter = profile.newsletter {
+            UserDefaults.standard.set(newsletter, forKey: "newsletterOptIn")
+        }
+        if let current = currentUser {
+            let updatedUser = User(
+                id: profile.id ?? current.id,
+                email: profile.email ?? current.email,
+                name: profile.name ?? current.name,
+                authProvider: current.authProvider
+            )
+            saveUserData(updatedUser)
+        }
+    }
+
+    private func friendlyAccountError(_ error: Error, fallback: String) -> String {
+        if let networkError = error as? NetworkManager.NetworkError {
+            switch networkError {
+            case .serverError(let msg): return msg
+            case .unauthorized: return "Your session has expired. Please sign in again."
+            default: return fallback
+            }
+        }
+        return fallback
     }
 
     @discardableResult
