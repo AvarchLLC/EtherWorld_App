@@ -5,13 +5,14 @@ struct ProfileSettingsView: View {
     @State private var showingLogoutConfirmation = false
     @State private var showingDeleteConfirmation = false
     @State private var showingExportSheet = false
+    @State private var showingLoginSheet = false
     
     var body: some View {
         NavigationStack {
             List {
                 // Profile Section
-                Section {
-                    if let user = authManager.currentUser {
+                if authManager.isAuthenticated, let user = authManager.currentUser {
+                    Section {
                         HStack(spacing: 16) {
                             // Avatar
                             Circle()
@@ -53,9 +54,34 @@ struct ProfileSettingsView: View {
                             Spacer()
                         }
                         .padding(.vertical, 8)
+                    } header: {
+                        Text(LocalizedStringKey("profile.title"))
                     }
-                } header: {
-                    Text(LocalizedStringKey("profile.title"))
+                } else if !authManager.isAuthenticated {
+                    Section {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("Sign in to sync your preferences and access members-only content.")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+
+                            Button {
+                                showingLoginSheet = true
+                            } label: {
+                                Text("Sign in")
+                                    .fontWeight(.semibold)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 10)
+                                    .background(Color.blue)
+                                    .foregroundColor(.white)
+                                    .cornerRadius(10)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("profile-sign-in-button")
+                        }
+                        .padding(.vertical, 4)
+                    } header: {
+                        Text(LocalizedStringKey("profile.title"))
+                    }
                 }
                 
                 // Reading - native features
@@ -77,48 +103,52 @@ struct ProfileSettingsView: View {
                     Text("Reading")
                 }
 
-                // Account Management
-                Section {
-                    HStack {
-                        Label(LocalizedStringKey("profile.activeSessions"), systemImage: "laptopcomputer.and.iphone")
-                        Spacer()
-                        Text("Coming soon")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                if authManager.isAuthenticated {
+                    // Account Management
+                    Section {
+                        HStack {
+                            Label(LocalizedStringKey("profile.activeSessions"), systemImage: "laptopcomputer.and.iphone")
+                            Spacer()
+                            Text("Coming soon")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .accessibilityLabel(LocalizedStringKey("profile.activeSessions"))
+                        .accessibilityHint("Feature coming soon")
+                        
+                        Button {
+                            showingExportSheet = true
+                        } label: {
+                            Label(LocalizedStringKey("profile.exportData"), systemImage: "square.and.arrow.up")
+                        }
+                        .foregroundStyle(.primary)
+                    } header: {
+                        Text(LocalizedStringKey("account.accountManagement"))
                     }
-                    .accessibilityLabel(LocalizedStringKey("profile.activeSessions"))
-                    .accessibilityHint("Feature coming soon")
-                    
-                    Button {
-                        showingExportSheet = true
-                    } label: {
-                        Label(LocalizedStringKey("profile.exportData"), systemImage: "square.and.arrow.up")
-                    }
-                    .foregroundStyle(.primary)
-                } header: {
-                    Text(LocalizedStringKey("account.accountManagement"))
                 }
                 
                 // Settings Sections
                 SettingsSectionsView()
                 
-                // Danger Zone
-                Section {
-                    Button(role: .destructive) {
-                        showingLogoutConfirmation = true
-                    } label: {
-                        Label(LocalizedStringKey("profile.signOut"), systemImage: "rectangle.portrait.and.arrow.right")
+                if authManager.isAuthenticated {
+                    // Danger Zone
+                    Section {
+                        Button(role: .destructive) {
+                            showingLogoutConfirmation = true
+                        } label: {
+                            Label(LocalizedStringKey("profile.signOut"), systemImage: "rectangle.portrait.and.arrow.right")
+                        }
+                        
+                        Button(role: .destructive) {
+                            showingDeleteConfirmation = true
+                        } label: {
+                            Label(LocalizedStringKey("profile.deleteAccount"), systemImage: "trash")
+                        }
+                    } header: {
+                        Text(LocalizedStringKey("profile.dangerZone"))
+                    } footer: {
+                        Text(LocalizedStringKey("profile.deleteWarning"))
                     }
-                    
-                    Button(role: .destructive) {
-                        showingDeleteConfirmation = true
-                    } label: {
-                        Label(LocalizedStringKey("profile.deleteAccount"), systemImage: "trash")
-                    }
-                } header: {
-                    Text(LocalizedStringKey("profile.dangerZone"))
-                } footer: {
-                    Text(LocalizedStringKey("profile.deleteWarning"))
                 }
             }
             .navigationTitle(LocalizedStringKey("profile.title"))
@@ -141,6 +171,10 @@ struct ProfileSettingsView: View {
             }
             .sheet(isPresented: $showingExportSheet) {
                 DataExportView()
+            }
+            .sheet(isPresented: $showingLoginSheet) {
+                LoginView()
+                    .environmentObject(authManager)
             }
         }
     }

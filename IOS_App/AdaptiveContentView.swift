@@ -2,7 +2,7 @@ import SwiftUI
 
 struct AdaptiveContentView: View {
     @StateObject private var viewModel = ArticleViewModel()
-    @StateObject private var authManager = AuthenticationManager()
+    @EnvironmentObject var authManager: AuthenticationManager
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var selectedTab: NavigationTab = .home
     @State private var columnVisibility: NavigationSplitViewVisibility = .automatic
@@ -44,7 +44,6 @@ struct AdaptiveContentView: View {
             }
         }
         .environmentObject(viewModel)
-        .environmentObject(authManager)
         .onOpenURL { url in
             guard url.scheme == "etherworld" else { return }
             if url.host == "article" {
@@ -188,4 +187,5 @@ struct AdaptiveContentView: View {
 
 #Preview {
     AdaptiveContentView()
+        .environmentObject(AuthenticationManager())
 }

@@ -4,6 +4,7 @@ import Combine
 
 struct LoginView: View {
     @EnvironmentObject var authManager: AuthenticationManager
+    @Environment(\.dismiss) private var dismiss
     @State private var email: String = ""
     @State private var otp: String = ""
     @State private var showingSuccess: Bool = false
@@ -305,6 +306,18 @@ struct LoginView: View {
                     .frame(minHeight: 20)
             }
         }
+        .overlay(alignment: .topTrailing) {
+            Button {
+                dismiss()
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.title2)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.top, 16)
+            .padding(.trailing, 20)
+            .accessibilityLabel("Close sign in")
+        }
         .overlay(alignment: .bottom) {
             // Footer - positioned outside main VStack for visibility
             VStack(spacing: 8) {
@@ -355,10 +368,19 @@ struct LoginView: View {
         .sheet(isPresented: $showingPrivacyPolicy) {
             PrivacyPolicyView()
         }
+        .onChange(of: authManager.isAuthenticated) { _, isAuthenticated in
+            if isAuthenticated {
+                showSuccess()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                    dismiss()
+                }
+            }
+        }
         .animation(.easeInOut, value: showingSuccess)
     }
     
     private func showSuccess() {
+        guard !showingSuccess else { return }
         showingSuccess = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
             showingSuccess = false

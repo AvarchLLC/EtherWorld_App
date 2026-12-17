@@ -39,12 +39,13 @@ struct GhostArticleService: PaginatedArticleService {
     private struct GhostPost: Codable {
         let id: String
         let title: String
-        let html: String
+        let html: String?
         let excerpt: String?
         let custom_excerpt: String?
         let feature_image: String?
         let published_at: Date
         let reading_time: Int?
+        let visibility: String?
         let authors: [GhostAuthor]?
         let tags: [GhostTag]?
     }
@@ -73,7 +74,7 @@ struct GhostArticleService: PaginatedArticleService {
     
     func searchArticles(query: String) async throws -> [Article] {
         // Ghost CMS filter syntax for search (approximated)
-        let filter = "tag:lang-en+(title:~'\(query)'|custom_excerpt:~'\(query)')"
+        let filter = "tag:lang-en+visibility:public+(title:~'\(query)'|custom_excerpt:~'\(query)')"
         return try await fetchArticlesWithFilter(filter, page: 1, limit: 20)
     }
 
@@ -82,7 +83,7 @@ struct GhostArticleService: PaginatedArticleService {
     }
     
     func fetchArticles(page: Int, limit: Int = 50) async throws -> [Article] {
-        let filter = "tag:lang-en"
+        let filter = "tag:lang-en+visibility:public"
         
         print("🔍 Fetching articles...")
         
@@ -92,16 +93,16 @@ struct GhostArticleService: PaginatedArticleService {
         if articles.isEmpty {
             print("⚠️ No articles found with language tag")
             
-            // Fetch without language filter (all articles)
-            print("   → Fetching all articles without language filter")
-            return try await fetchArticlesWithFilter(nil, page: page, limit: limit)
+            // Fetch without language filter (all public articles)
+            print("   → Fetching all public articles without language filter")
+            return try await fetchArticlesWithFilter("visibility:public", page: page, limit: limit)
         }
         
         return articles
     }
 
     private func fetchArticlesWithFilter(_ filter: String?, page: Int, limit: Int) async throws -> [Article] {
-        var urlString = "\(baseURL)/ghost/api/v3/content/posts/?key=\(apiKey)&include=authors,tags&fields=id,title,html,excerpt,custom_excerpt,feature_image,published_at,reading_time&page=\(page)&limit=\(limit)&order=published_at%20desc"
+        var urlString = "\(baseURL)/ghost/api/v3/content/posts/?key=\(apiKey)&include=authors,tags&fields=id,title,html,excerpt,custom_excerpt,feature_image,published_at,reading_time,visibility&page=\(page)&limit=\(limit)&order=published_at%20desc"
         
         if let filter = filter {
             let encodedFilter = filter.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? filter
@@ -122,7 +123,11 @@ struct GhostArticleService: PaginatedArticleService {
         decoder.dateDecodingStrategy = .iso8601
         
         let ghostResponse = try decoder.decode(GhostResponse.self, from: data)
-        let mapped = ghostResponse.posts.map { post in
+        let mapped: [Article] = ghostResponse.posts.compactMap { post in
+            let resolvedVisibility = post.visibility ?? "public"
+            guard resolvedVisibility == "public" else { return nil }
+            let html = post.html ?? ""
+
             let excerpt: String = {
                 if let customExcerpt = post.custom_excerpt, !customExcerpt.isEmpty {
                     return customExcerpt
@@ -130,7 +135,7 @@ struct GhostArticleService: PaginatedArticleService {
                 if let autoExcerpt = post.excerpt, !autoExcerpt.isEmpty {
                     return autoExcerpt
                 }
-                let plainText = post.html.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+                let plainText = html.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
                     .trimmingCharacters(in: .whitespacesAndNewlines)
                 if plainText.count <= 200 {
                     return plainText
@@ -146,7 +151,7 @@ struct GhostArticleService: PaginatedArticleService {
                 id: post.id,
                 title: post.title,
                 excerpt: excerpt,
-                contentHTML: post.html,
+                contentHTML: html,
                 publishedAt: post.published_at,
                 url: "\(baseURL)/\(post.id)",
                 author: post.authors?.first?.name,
@@ -154,7 +159,8 @@ struct GhostArticleService: PaginatedArticleService {
                 authorProfileImage: post.authors?.first?.profile_image.flatMap { URL(string: $0) },
                 imageURL: post.feature_image.flatMap { URL(string: $0) },
                 tags: post.tags?.map { $0.name } ?? [],
-                readingTimeMinutes: post.reading_time
+                readingTimeMinutes: post.reading_time,
+                visibility: resolvedVisibility
             )
         }
 

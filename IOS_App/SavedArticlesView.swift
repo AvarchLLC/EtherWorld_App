@@ -84,4 +84,6 @@ struct SavedArticlesView: View {
 
 #Preview {
     SavedArticlesView()
+        .environmentObject(ArticleViewModel())
+        .environmentObject(AuthenticationManager())
 }

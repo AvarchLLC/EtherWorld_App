@@ -6,6 +6,7 @@ import Combine
 struct ArticleDetailView: View {
     let article: Article
     @EnvironmentObject var viewModel: ArticleViewModel
+    @EnvironmentObject var authManager: AuthenticationManager
     @StateObject private var detailVM: ArticleDetailViewModel
     @ObservedObject private var audioReader = AudioReaderManager.shared
     @ObservedObject private var highlightsManager = HighlightsManager.shared
@@ -14,7 +15,12 @@ struct ArticleDetailView: View {
     @State private var scrollOffset: CGFloat = 0
     @State private var isExcerptExpanded: Bool = false
     @State private var showingHighlightSheet: Bool = false
+    @State private var showingLoginSheet: Bool = false
     @State private var hasLoggedRead: Bool = false
+
+    private var canReadFullArticle: Bool {
+        authManager.isAuthenticated || detailVM.article.isPublic
+    }
     
     private var excerptWords: [String] {
         detailVM.article.displayExcerpt.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }
@@ -71,7 +77,9 @@ struct ArticleDetailView: View {
                         .bold()
                         .accessibilityAddTraits(.isHeader)
 
-                    AudioPlayerControls(article: detailVM.article)
+                    if canReadFullArticle {
+                        AudioPlayerControls(article: detailVM.article)
+                    }
                     
                     // Expandable Excerpt
                     VStack(alignment: .leading, spacing: 4) {
@@ -148,7 +156,11 @@ struct ArticleDetailView: View {
                         Divider()
                             .padding(.vertical, 8)
 
-                        DynamicHTMLContentView(html: detailVM.article.displayContent)
+                        if canReadFullArticle {
+                            DynamicHTMLContentView(html: detailVM.article.displayContent)
+                        } else {
+                            membersOnlyCard
+                        }
                     }
                     .padding()
                 }
@@ -171,6 +183,7 @@ struct ArticleDetailView: View {
                         Image(systemName: "highlighter")
                             .foregroundColor(.indigo)
                     }
+                    .disabled(!canReadFullArticle)
                     .accessibilityLabel("Add highlight")
                     .accessibilityIdentifier("article-highlight-button")
                     
@@ -189,20 +202,79 @@ struct ArticleDetailView: View {
             .sheet(isPresented: $showingHighlightSheet) {
                 AddHighlightSheet(article: detailVM.article)
             }
+            .sheet(isPresented: $showingLoginSheet) {
+                LoginView()
+                    .environmentObject(authManager)
+            }
             .onAppear {
                 isSaved = detailVM.article.isSaved
                 isRead = detailVM.article.isRead
-                // Mark as read when user opens the article
-                self.viewModel.markAsRead(article: detailVM.article)
-                AnalyticsManager.shared.log(.articleOpen, params: ["id": detailVM.article.id])
-                if !hasLoggedRead {
-                    hasLoggedRead = true
-                    ReadingStatsManager.shared.recordArticleRead(article: detailVM.article)
+                if canReadFullArticle {
+                    // Mark as read when user opens the article
+                    self.viewModel.markAsRead(article: detailVM.article)
+                    AnalyticsManager.shared.log(.articleOpen, params: ["id": detailVM.article.id])
+                    if !hasLoggedRead {
+                        hasLoggedRead = true
+                        ReadingStatsManager.shared.recordArticleRead(article: detailVM.article)
+                    }
                 }
             }
             .task {
-                await detailVM.loadContentIfNeeded(service: viewModel.articleService)
+                if canReadFullArticle {
+                    await detailVM.loadContentIfNeeded(service: viewModel.articleService)
+                }
             }
+            .onChange(of: authManager.isAuthenticated) { _, isAuthenticated in
+                if isAuthenticated && canReadFullArticle {
+                    viewModel.markAsRead(article: detailVM.article)
+                    if !hasLoggedRead {
+                        hasLoggedRead = true
+                        ReadingStatsManager.shared.recordArticleRead(article: detailVM.article)
+                    }
+                    Task {
+                        await detailVM.loadContentIfNeeded(service: viewModel.articleService)
+                    }
+                }
+            }
+    }
+
+    private var membersOnlyCard: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "lock.fill")
+                .font(.title2)
+                .foregroundStyle(.blue)
+                .padding(12)
+                .background(Color.blue.opacity(0.12))
+                .clipShape(Circle())
+
+            Text("Sign in to read this members-only article")
+                .font(.headline)
+                .multilineTextAlignment(.center)
+
+            Text("Sign in to your EtherWorld account to unlock members-only stories.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+
+            Button {
+                showingLoginSheet = true
+            } label: {
+                Text("Sign in")
+                    .fontWeight(.semibold)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .background(Color.blue)
+                    .foregroundColor(.white)
+                    .cornerRadius(12)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("article-members-sign-in-button")
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity)
+        .background(Color(.secondarySystemBackground))
+        .cornerRadius(16)
+        .padding(.vertical, 8)
     }
 }
 
@@ -650,6 +722,8 @@ struct HTMLContentView: UIViewRepresentable {
             tags: ["Swift"],
             readingTimeMinutes: 5
         ))
+        .environmentObject(ArticleViewModel())
+        .environmentObject(AuthenticationManager())
     }
 }
 

@@ -557,5 +557,7 @@ struct AuthorResult {
 
 #Preview {
     DiscoverView()
+        .environmentObject(ArticleViewModel())
+        .environmentObject(AuthenticationManager())
 }
 

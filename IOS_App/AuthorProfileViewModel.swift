@@ -84,7 +84,7 @@ final class AuthorProfileViewModel: ObservableObject {
     
     private func loadAuthorArticles(slug: String) async {
         do {
-            let articlesURL = "\(baseURL)/ghost/api/v3/content/posts/?key=\(apiKey)&filter=authors:\(slug)&include=authors,tags&fields=id,title,html,feature_image,published_at,reading_time"
+            let articlesURL = "\(baseURL)/ghost/api/v3/content/posts/?key=\(apiKey)&filter=authors:\(slug)+visibility:public&include=authors,tags&fields=id,title,html,feature_image,published_at,reading_time,visibility"
             guard let url = URL(string: articlesURL) else { return }
             
             let (data, _) = try await URLSession.shared.data(from: url)
@@ -109,22 +109,26 @@ final class AuthorProfileViewModel: ObservableObject {
             struct GhostPost: Codable {
                 let id: String
                 let title: String
-                let html: String
+                let html: String?
                 let feature_image: String?
                 let published_at: Date
                 let reading_time: Int?
+                let visibility: String?
                 let authors: [GhostAuthor]?
                 let tags: [GhostTag]?
             }
             
             let response = try decoder.decode(GhostResponse.self, from: data)
             
-            self.articles = response.posts.map { post in
-                Article(
+            self.articles = response.posts.compactMap { post in
+                let resolvedVisibility = post.visibility ?? "public"
+                guard resolvedVisibility == "public" else { return nil }
+                let html = post.html ?? ""
+                return Article(
                     id: post.id,
                     title: post.title,
-                    excerpt: post.html.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression).prefix(150) + "...",
-                    contentHTML: post.html,
+                    excerpt: html.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression).prefix(150) + "...",
+                    contentHTML: html,
                     publishedAt: post.published_at,
                     url: "\(baseURL)/\(post.id)",
                     author: post.authors?.first?.name,
@@ -132,7 +136,8 @@ final class AuthorProfileViewModel: ObservableObject {
                     authorProfileImage: post.authors?.first?.profile_image.flatMap { URL(string: $0) },
                     imageURL: post.feature_image.flatMap { URL(string: $0) },
                     tags: post.tags?.map { $0.name } ?? [],
-                    readingTimeMinutes: post.reading_time
+                    readingTimeMinutes: post.reading_time,
+                    visibility: resolvedVisibility
                 )
             }
         } catch {

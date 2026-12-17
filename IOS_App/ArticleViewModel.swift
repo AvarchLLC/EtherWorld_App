@@ -221,7 +221,7 @@ final class ArticleViewModel: ObservableObject {
     private func loadSavedArticlesFromFile() {
         guard let data = try? Data(contentsOf: savedArticlesURL) else { return }
         if let decoded = try? JSONDecoder().decode([Article].self, from: data) {
-            self.fullSavedArticles = decoded
+            self.fullSavedArticles = decoded.filter { $0.isPublic }
         }
     }
     
@@ -285,7 +285,7 @@ final class ArticleViewModel: ObservableObject {
     private func loadCachedArticles() {
         guard let data = try? Data(contentsOf: cacheURL) else { return }
         if let decoded = try? JSONDecoder().decode([Article].self, from: data) {
-            self.articles = decoded
+            self.articles = decoded.filter { $0.isPublic }
         }
     }
     

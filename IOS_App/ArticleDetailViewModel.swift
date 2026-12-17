@@ -42,6 +42,7 @@ final class ArticleDetailViewModel: ObservableObject {
                 imageURL: article.imageURL,
                 tags: article.tags,
                 readingTimeMinutes: article.readingTimeMinutes,
+                visibility: article.visibility,
                 isSaved: article.isSaved,
                 isRead: article.isRead
             )
