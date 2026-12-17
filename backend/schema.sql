@@ -37,3 +37,24 @@ CREATE TABLE IF NOT EXISTS newsletter_subscribers (
 );
 
 CREATE INDEX IF NOT EXISTS idx_newsletter_subscribers_email ON newsletter_subscribers(email);
+
+CREATE TABLE IF NOT EXISTS bookmarks (
+    user_id       TEXT NOT NULL,
+    slug          TEXT NOT NULL,
+    title         TEXT,
+    feature_image TEXT,
+    excerpt       TEXT,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (user_id, slug)
+);
+
+CREATE TABLE IF NOT EXISTS comments (
+    id          SERIAL PRIMARY KEY,
+    post_slug   TEXT NOT NULL,
+    user_id     TEXT NOT NULL,
+    author_name TEXT NOT NULL,
+    body        TEXT NOT NULL,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_comments_post_slug ON comments(post_slug, created_at DESC);

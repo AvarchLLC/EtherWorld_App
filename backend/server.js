@@ -6,6 +6,7 @@ const { createClient } = require('redis');
 const path = require('path');
 const https = require('https');
 const restRoutes = require('./routes/restRoutes');
+const createUserRoutes = require('./routes/userRoutes');
 
 // Always load .env from the backend folder so the server
 // works whether started in ./backend or from the repo root.
@@ -567,6 +568,8 @@ app.post('/auth/logout', (req, res) => {
   res.clearCookie('ew_session', { path: '/' });
   res.json({ success: true });
 });
+
+app.use('/auth', createUserRoutes({ verifySessionToken, parseCookies }));
 
 // Health check
 app.get('/health', (req, res) => {
