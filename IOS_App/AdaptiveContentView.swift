@@ -52,7 +52,20 @@ struct AdaptiveContentView: View {
             }
         }
         .task {
+            viewModel.configureAuth(authManager)
             await viewModel.load()
+            if authManager.isAuthenticated {
+                await viewModel.syncBookmarksWithBackend()
+            }
+        }
+        .onChange(of: authManager.isAuthenticated) { _, isAuthenticated in
+            if isAuthenticated {
+                Task {
+                    await viewModel.syncBookmarksWithBackend()
+                }
+            } else {
+                viewModel.resetBookmarkSyncSession()
+            }
         }
         // Wire up Siri / App Intents notifications
         .onReceive(NotificationCenter.default.publisher(for: .etherworldOpenLatest)) { _ in

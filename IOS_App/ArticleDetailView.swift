@@ -207,7 +207,7 @@ struct ArticleDetailView: View {
                     .environmentObject(authManager)
             }
             .onAppear {
-                isSaved = detailVM.article.isSaved
+                isSaved = viewModel.isSaved(article: detailVM.article)
                 isRead = detailVM.article.isRead
                 if canReadFullArticle {
                     // Mark as read when user opens the article
@@ -218,6 +218,9 @@ struct ArticleDetailView: View {
                         ReadingStatsManager.shared.recordArticleRead(article: detailVM.article)
                     }
                 }
+            }
+            .onChange(of: viewModel.fullSavedArticles) { _, _ in
+                isSaved = viewModel.isSaved(article: detailVM.article)
             }
             .task {
                 if canReadFullArticle {

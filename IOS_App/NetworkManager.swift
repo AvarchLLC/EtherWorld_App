@@ -231,7 +231,7 @@ struct SessionData: Codable {
     let location: String?
 }
 
-private func decodeServerError(_ data: Data) -> String? {
+func decodeServerError(_ data: Data) -> String? {
     struct ServerError: Codable { let error: String?; let message: String? }
     let decoder = JSONDecoder()
     if let server = try? decoder.decode(ServerError.self, from: data) {

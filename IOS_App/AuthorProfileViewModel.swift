@@ -84,7 +84,7 @@ final class AuthorProfileViewModel: ObservableObject {
     
     private func loadAuthorArticles(slug: String) async {
         do {
-            let articlesURL = "\(baseURL)/ghost/api/v3/content/posts/?key=\(apiKey)&filter=authors:\(slug)+visibility:public&include=authors,tags&fields=id,title,html,feature_image,published_at,reading_time,visibility"
+            let articlesURL = "\(baseURL)/ghost/api/v3/content/posts/?key=\(apiKey)&filter=authors:\(slug)+visibility:public&include=authors,tags&fields=id,slug,title,html,feature_image,published_at,reading_time,visibility"
             guard let url = URL(string: articlesURL) else { return }
             
             let (data, _) = try await URLSession.shared.data(from: url)
@@ -108,6 +108,7 @@ final class AuthorProfileViewModel: ObservableObject {
             
             struct GhostPost: Codable {
                 let id: String
+                let slug: String?
                 let title: String
                 let html: String?
                 let feature_image: String?
@@ -137,7 +138,8 @@ final class AuthorProfileViewModel: ObservableObject {
                     imageURL: post.feature_image.flatMap { URL(string: $0) },
                     tags: post.tags?.map { $0.name } ?? [],
                     readingTimeMinutes: post.reading_time,
-                    visibility: resolvedVisibility
+                    visibility: resolvedVisibility,
+                    slug: post.slug
                 )
             }
         } catch {

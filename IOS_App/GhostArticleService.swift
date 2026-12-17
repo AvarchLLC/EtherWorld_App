@@ -38,6 +38,7 @@ struct GhostArticleService: PaginatedArticleService {
     
     private struct GhostPost: Codable {
         let id: String
+        let slug: String?
         let title: String
         let html: String?
         let excerpt: String?
@@ -102,7 +103,7 @@ struct GhostArticleService: PaginatedArticleService {
     }
 
     private func fetchArticlesWithFilter(_ filter: String?, page: Int, limit: Int) async throws -> [Article] {
-        var urlString = "\(baseURL)/ghost/api/v3/content/posts/?key=\(apiKey)&include=authors,tags&fields=id,title,html,excerpt,custom_excerpt,feature_image,published_at,reading_time,visibility&page=\(page)&limit=\(limit)&order=published_at%20desc"
+        var urlString = "\(baseURL)/ghost/api/v3/content/posts/?key=\(apiKey)&include=authors,tags&fields=id,slug,title,html,excerpt,custom_excerpt,feature_image,published_at,reading_time,visibility&page=\(page)&limit=\(limit)&order=published_at%20desc"
         
         if let filter = filter {
             let encodedFilter = filter.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? filter
@@ -160,26 +161,40 @@ struct GhostArticleService: PaginatedArticleService {
                 imageURL: post.feature_image.flatMap { URL(string: $0) },
                 tags: post.tags?.map { $0.name } ?? [],
                 readingTimeMinutes: post.reading_time,
-                visibility: resolvedVisibility
+                visibility: resolvedVisibility,
+                slug: post.slug
             )
         }
 
         return mapped
     }
 
-    // Fetch full content HTML for a specific article by id on demand
+    // Fetch full content HTML for a specific article by id or slug on demand
     func fetchArticleContent(id: String) async throws -> String {
         let urlString = "\(baseURL)/ghost/api/v3/content/posts/\(id)/?key=\(apiKey)&fields=html"
         guard let url = URL(string: urlString) else {
             throw ServiceError.invalidURL
         }
         let (data, response) = try await session.data(from: url)
-        guard let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode == 200 else {
+        if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode == 200 {
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            let single = try decoder.decode(SinglePostResponse.self, from: data)
+            return single.posts.first?.html ?? ""
+        }
+
+        let encodedSlug = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        let slugURLString = "\(baseURL)/ghost/api/v3/content/posts/slug/\(encodedSlug)/?key=\(apiKey)&fields=html"
+        guard let slugURL = URL(string: slugURLString) else {
+            throw ServiceError.networkError
+        }
+        let (slugData, slugResponse) = try await session.data(from: slugURL)
+        guard let slugHTTP = slugResponse as? HTTPURLResponse, slugHTTP.statusCode == 200 else {
             throw ServiceError.networkError
         }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        let single = try decoder.decode(SinglePostResponse.self, from: data)
+        let single = try decoder.decode(SinglePostResponse.self, from: slugData)
         return single.posts.first?.html ?? ""
     }
 }

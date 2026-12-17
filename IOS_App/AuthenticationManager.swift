@@ -378,6 +378,33 @@ final class AuthenticationManager: ObservableObject {
         currentUser = nil
     }
 
+    var isBackendSessionUser: Bool {
+        #if canImport(FirebaseAuth)
+        let hasFirebaseUser = FirebaseAuth.Auth.auth().currentUser != nil
+        #else
+        let hasFirebaseUser = false
+        #endif
+        return (currentUser?.authProvider == .email) || !hasFirebaseUser
+    }
+
+    func authTokenForBackend() async -> String? {
+        let storedToken = KeychainHelper.shared.get(forKey: tokenKey)
+        let hasStoredToken = storedToken.map { !$0.isEmpty } ?? false
+
+        #if canImport(FirebaseAuth)
+        if let firebaseUser = FirebaseAuth.Auth.auth().currentUser {
+            if currentUser?.authProvider == .email, let storedToken, !storedToken.isEmpty {
+                return storedToken
+            }
+            if let idToken = try? await firebaseUser.getIDToken(), !idToken.isEmpty {
+                return idToken
+            }
+        }
+        #endif
+
+        return hasStoredToken ? storedToken : nil
+    }
+
     @discardableResult
     func deleteAccount() async -> Bool {
         let storedToken = KeychainHelper.shared.get(forKey: tokenKey)
@@ -426,8 +453,7 @@ final class AuthenticationManager: ObservableObject {
         #if canImport(FirebaseAuth)
         if let firebaseUser {
             if !isBackendSessionUser {
-                let idToken = (try? await firebaseUser.getIDToken()) ?? storedToken
-                if let idToken, !idToken.isEmpty {
+                if let idToken = await authTokenForBackend() {
                     _ = try? await NetworkManager.shared.deleteAccount(token: idToken)
                 }
             }
@@ -443,6 +469,7 @@ final class AuthenticationManager: ObservableObject {
 
         clearLocalAccountData()
         logout()
+        NotificationCenter.default.post(name: .etherworldAccountDeleted, object: nil)
         return true
     }
 
@@ -456,6 +483,9 @@ final class AuthenticationManager: ObservableObject {
         URLCache.shared.removeAllCachedResponses()
         if let cacheURL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first {
             try? FileManager.default.removeItem(at: cacheURL.appendingPathComponent("articles-cache.json"))
+        }
+        if let docsURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
+            try? FileManager.default.removeItem(at: docsURL.appendingPathComponent("saved-articles.json"))
         }
     }
     
@@ -523,4 +553,8 @@ final class AuthenticationManager: ObservableObject {
             )
         }
     }
+}
+
+extension Notification.Name {
+    static let etherworldAccountDeleted = Notification.Name("etherworld.accountDeleted")
 }

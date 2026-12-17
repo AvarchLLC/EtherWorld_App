@@ -35,6 +35,13 @@ final class ArticleViewModel: ObservableObject {
     @Published var searchText: String = ""
     
     private var searchCancellable: AnyCancellable?
+    private var accountDeletedCancellable: AnyCancellable?
+    private weak var authManager: AuthenticationManager?
+    private var isSyncingBookmarks = false
+    private var skipRemoteBookmarkSyncForSession = false
+    private var lastSyncedUserId: String?
+    private var pushedLocalBookmarkSlugs: Set<String> = []
+    private let pushedBookmarksKeyPrefix = "pushedBookmarkSlugs"
     
     init(service: ArticleService = ServiceFactory.makeArticleService(environment: .production)) {
         self.service = service
@@ -45,6 +52,49 @@ final class ArticleViewModel: ObservableObject {
         loadReadState()
         loadLastUpdated()
         setupSearch()
+        accountDeletedCancellable = NotificationCenter.default.publisher(for: .etherworldAccountDeleted)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.clearLocalBookmarksOnAccountDeletion()
+            }
+    }
+
+    func configureAuth(_ authManager: AuthenticationManager) {
+        self.authManager = authManager
+        refreshSyncSessionIfNeeded(for: authManager)
+    }
+
+    func resetBookmarkSyncSession() {
+        skipRemoteBookmarkSyncForSession = false
+        lastSyncedUserId = nil
+        pushedLocalBookmarkSlugs = []
+    }
+
+    private func pushedBookmarksDefaultsKey(for userId: String?) -> String {
+        if let userId, !userId.isEmpty {
+            return "\(pushedBookmarksKeyPrefix)_\(userId)"
+        }
+        return pushedBookmarksKeyPrefix
+    }
+
+    private func loadPushedBookmarkSlugs(for userId: String?) {
+        let key = pushedBookmarksDefaultsKey(for: userId)
+        let stored = UserDefaults.standard.stringArray(forKey: key) ?? []
+        pushedLocalBookmarkSlugs = Set(stored)
+    }
+
+    private func savePushedBookmarkSlugs(for userId: String?) {
+        let key = pushedBookmarksDefaultsKey(for: userId)
+        UserDefaults.standard.set(Array(pushedLocalBookmarkSlugs), forKey: key)
+    }
+
+    private func refreshSyncSessionIfNeeded(for authManager: AuthenticationManager) {
+        let userId = authManager.currentUser?.id
+        if userId != lastSyncedUserId {
+            lastSyncedUserId = userId
+            skipRemoteBookmarkSyncForSession = false
+            loadPushedBookmarkSlugs(for: userId)
+        }
     }
     
     private func setupSearch() {
@@ -67,7 +117,7 @@ final class ArticleViewModel: ObservableObject {
             let results = try await service.searchArticles(query: query)
             self.searchResults = results.map { article in
                 var mutableArticle = article
-                mutableArticle.isSaved = isSaved(articleId: article.id)
+                mutableArticle.isSaved = isSaved(article: article)
                 return mutableArticle
             }
         } catch {
@@ -97,9 +147,10 @@ final class ArticleViewModel: ObservableObject {
 
         do {
             let result = try await service.fetchArticles()
+            enrichSavedArticles(with: result)
             self.articles = result.map { article in
                 var mutableArticle = article
-                mutableArticle.isSaved = isSaved(articleId: article.id)
+                mutableArticle.isSaved = isSaved(article: article)
                 return mutableArticle
             }
             saveCache(articles)
@@ -163,9 +214,10 @@ final class ArticleViewModel: ObservableObject {
             if result.isEmpty {
                 hasMoreArticles = false
             } else {
+                enrichSavedArticles(with: result)
                 let newArticles = result.map { article in
                     var mutableArticle = article
-                    mutableArticle.isSaved = isSaved(articleId: article.id)
+                    mutableArticle.isSaved = isSaved(article: article)
                     return mutableArticle
                 }
                 // Filter out duplicates
@@ -186,32 +238,218 @@ final class ArticleViewModel: ObservableObject {
     }
 
     func toggleSaved(article: Article) {
-        if let index = articles.firstIndex(where: { $0.id == article.id }) {
-            articles[index].isSaved.toggle()
-            let isNowSaved = articles[index].isSaved
-            
-            if isNowSaved {
-                if !fullSavedArticles.contains(where: { $0.id == article.id }) {
-                    fullSavedArticles.append(articles[index])
-                }
-            } else {
-                fullSavedArticles.removeAll(where: { $0.id == article.id })
-            }
-        } else {
-            // Article might not be in the current feed but is being toggled from elsewhere
-            if let savedIndex = fullSavedArticles.firstIndex(where: { $0.id == article.id }) {
-                fullSavedArticles.remove(at: savedIndex)
-            } else {
-                var newSaved = article
-                newSaved.isSaved = true
-                fullSavedArticles.append(newSaved)
-            }
-        }
+        let wasSaved = isSaved(article: article)
+        let previousFullSaved = fullSavedArticles
+        let previousFeedSaved = articles.first(where: { $0.id == article.id || $0.resolvedSlug == article.resolvedSlug })?.isSaved
+        let previousSearchSaved = searchResults.first(where: { $0.id == article.id || $0.resolvedSlug == article.resolvedSlug })?.isSaved
+
+        let targetNowSaved = !wasSaved
+        applySavedState(for: article, isSaved: targetNowSaved)
+
         saveSavedArticlesToFile()
         saveSavedState()
         
         // Haptic feedback
         HapticFeedback.shared.impact(.light)
+
+        guard let authManager, authManager.isAuthenticated else { return }
+        refreshSyncSessionIfNeeded(for: authManager)
+        guard !skipRemoteBookmarkSyncForSession else { return }
+
+        let syncUserId = authManager.currentUser?.id
+        let isBackendSessionUser = authManager.isBackendSessionUser
+
+        Task { [weak self] in
+            guard let self else { return }
+            guard let token = await authManager.authTokenForBackend() else {
+                if isBackendSessionUser {
+                    self.revertSavedState(
+                        for: article,
+                        previousFullSaved: previousFullSaved,
+                        previousFeedSaved: previousFeedSaved,
+                        previousSearchSaved: previousSearchSaved
+                    )
+                } else {
+                    self.skipRemoteBookmarkSyncForSession = true
+                }
+                return
+            }
+
+            do {
+                if targetNowSaved {
+                    try await BookmarkSyncService.shared.saveBookmark(article, token: token)
+                    self.pushedLocalBookmarkSlugs.insert(article.resolvedSlug)
+                    self.savePushedBookmarkSlugs(for: syncUserId)
+                } else {
+                    try await BookmarkSyncService.shared.removeBookmark(slug: article.resolvedSlug, token: token)
+                    self.pushedLocalBookmarkSlugs.remove(article.resolvedSlug)
+                    self.savePushedBookmarkSlugs(for: syncUserId)
+                }
+            } catch NetworkManager.NetworkError.unauthorized {
+                // Backend rejects Firebase-only tokens with 401/403; keep local bookmark and disable remote sync for this user.
+                self.skipRemoteBookmarkSyncForSession = true
+            } catch {
+                if isBackendSessionUser {
+                    print("⚠️ Bookmark sync failed, reverting optimistic update: \(error)")
+                    self.revertSavedState(
+                        for: article,
+                        previousFullSaved: previousFullSaved,
+                        previousFeedSaved: previousFeedSaved,
+                        previousSearchSaved: previousSearchSaved
+                    )
+                } else {
+                    print("⚠️ Bookmark sync skipped for Firebase-only user: \(error)")
+                }
+            }
+        }
+    }
+
+    func syncBookmarksWithBackend() async {
+        guard let authManager, authManager.isAuthenticated, !isSyncingBookmarks else { return }
+        refreshSyncSessionIfNeeded(for: authManager)
+        guard !skipRemoteBookmarkSyncForSession else { return }
+        guard let token = await authManager.authTokenForBackend() else { return }
+
+        let syncUserId = authManager.currentUser?.id
+        isSyncingBookmarks = true
+        defer { isSyncingBookmarks = false }
+
+        do {
+            let remoteBookmarks = try await BookmarkSyncService.shared.fetchBookmarks(token: token)
+            let remoteSlugs = Set(remoteBookmarks.map(\.slug))
+            let localSlugs = Set(fullSavedArticles.map(\.resolvedSlug))
+
+            let localOnly = fullSavedArticles.filter {
+                !remoteSlugs.contains($0.resolvedSlug) && !pushedLocalBookmarkSlugs.contains($0.resolvedSlug)
+            }
+
+            var didModifyLocal = false
+            for remote in remoteBookmarks where !localSlugs.contains(remote.slug) {
+                if let matched = articles.first(where: { $0.resolvedSlug == remote.slug }) {
+                    var savedArticle = matched
+                    savedArticle.isSaved = true
+                    fullSavedArticles.append(savedArticle)
+                } else {
+                    let placeholder = Article(
+                        id: remote.slug,
+                        title: remote.title ?? remote.slug,
+                        excerpt: remote.excerpt ?? "",
+                        contentHTML: "",
+                        publishedAt: remote.createdAt ?? Date(),
+                        url: "\(Configuration.ghostBaseURL)/\(remote.slug)",
+                        author: nil,
+                        authorSlug: nil,
+                        authorProfileImage: nil,
+                        imageURL: remote.featureImage.flatMap { URL(string: $0) },
+                        tags: [],
+                        readingTimeMinutes: nil,
+                        visibility: "public",
+                        slug: remote.slug,
+                        isSaved: true,
+                        isRead: isRead(articleId: remote.slug)
+                    )
+                    fullSavedArticles.append(placeholder)
+                }
+                didModifyLocal = true
+            }
+
+            if didModifyLocal {
+                loadSavedState()
+                saveSavedArticlesToFile()
+                saveSavedState()
+            }
+
+            for article in localOnly {
+                do {
+                    try await BookmarkSyncService.shared.saveBookmark(article, token: token)
+                    pushedLocalBookmarkSlugs.insert(article.resolvedSlug)
+                    savePushedBookmarkSlugs(for: syncUserId)
+                } catch NetworkManager.NetworkError.unauthorized {
+                    skipRemoteBookmarkSyncForSession = true
+                    break
+                } catch {
+                    print("⚠️ Failed pushing local bookmark \(article.resolvedSlug): \(error)")
+                }
+            }
+        } catch NetworkManager.NetworkError.unauthorized {
+            skipRemoteBookmarkSyncForSession = true
+        } catch {
+            print("⚠️ Failed to sync bookmarks from backend: \(error)")
+        }
+    }
+
+    private func applySavedState(for article: Article, isSaved nowSaved: Bool) {
+        for i in articles.indices where articles[i].id == article.id || articles[i].resolvedSlug == article.resolvedSlug {
+            articles[i].isSaved = nowSaved
+        }
+        for i in searchResults.indices where searchResults[i].id == article.id || searchResults[i].resolvedSlug == article.resolvedSlug {
+            searchResults[i].isSaved = nowSaved
+        }
+
+        if nowSaved {
+            if !fullSavedArticles.contains(where: { $0.id == article.id || $0.resolvedSlug == article.resolvedSlug }) {
+                var newSaved = article
+                newSaved.isSaved = true
+                fullSavedArticles.append(newSaved)
+            }
+        } else {
+            fullSavedArticles.removeAll { $0.id == article.id || $0.resolvedSlug == article.resolvedSlug }
+        }
+    }
+
+    private func revertSavedState(
+        for article: Article,
+        previousFullSaved: [Article],
+        previousFeedSaved: Bool?,
+        previousSearchSaved: Bool?
+    ) {
+        fullSavedArticles = previousFullSaved
+        if let previousFeedSaved {
+            for i in articles.indices where articles[i].id == article.id || articles[i].resolvedSlug == article.resolvedSlug {
+                articles[i].isSaved = previousFeedSaved
+            }
+        }
+        if let previousSearchSaved {
+            for i in searchResults.indices where searchResults[i].id == article.id || searchResults[i].resolvedSlug == article.resolvedSlug {
+                searchResults[i].isSaved = previousSearchSaved
+            }
+        }
+        saveSavedArticlesToFile()
+        saveSavedState()
+    }
+
+    private func clearLocalBookmarksOnAccountDeletion() {
+        fullSavedArticles = []
+        skipRemoteBookmarkSyncForSession = false
+        lastSyncedUserId = nil
+        pushedLocalBookmarkSlugs.removeAll()
+        for i in articles.indices {
+            articles[i].isSaved = false
+        }
+        for i in searchResults.indices {
+            searchResults[i].isSaved = false
+        }
+        try? FileManager.default.removeItem(at: savedArticlesURL)
+        UserDefaults.standard.removeObject(forKey: saveKey)
+    }
+
+    private func enrichSavedArticles(with fetched: [Article]) {
+        var updated = false
+        for i in fullSavedArticles.indices {
+            let saved = fullSavedArticles[i]
+            if saved.contentHTML.isEmpty,
+               let full = fetched.first(where: { $0.id == saved.id || $0.resolvedSlug == saved.resolvedSlug }) {
+                var enriched = full
+                enriched.isSaved = true
+                enriched.isRead = saved.isRead || full.isRead
+                fullSavedArticles[i] = enriched
+                updated = true
+            }
+        }
+        if updated {
+            saveSavedArticlesToFile()
+            saveSavedState()
+        }
     }
     
     var savedArticles: [Article] {
@@ -230,6 +468,10 @@ final class ArticleViewModel: ObservableObject {
         try? data.write(to: savedArticlesURL)
     }
     
+    func isSaved(article: Article) -> Bool {
+        return fullSavedArticles.contains(where: { $0.id == article.id || $0.resolvedSlug == article.resolvedSlug })
+    }
+
     private func isSaved(articleId: String) -> Bool {
         return fullSavedArticles.contains(where: { $0.id == articleId })
     }
@@ -237,7 +479,10 @@ final class ArticleViewModel: ObservableObject {
     private func loadSavedState() {
         // Just sync current feed with fullSavedArticles
         for i in 0..<articles.count {
-            articles[i].isSaved = isSaved(articleId: articles[i].id)
+            articles[i].isSaved = isSaved(article: articles[i])
+        }
+        for i in 0..<searchResults.count {
+            searchResults[i].isSaved = isSaved(article: searchResults[i])
         }
     }
     
