@@ -239,3 +239,40 @@ func decodeServerError(_ data: Data) -> String? {
     }
     return nil
 }
+
+enum EtherWorldAPI {
+    static let baseURL = "https://etherworld.co"
+
+    static func makeISO8601Decoder() -> JSONDecoder {
+        let decoder = JSONDecoder()
+        let formatterWithFractional = ISO8601DateFormatter()
+        formatterWithFractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let formatterBasic = ISO8601DateFormatter()
+        formatterBasic.formatOptions = [.withInternetDateTime]
+
+        decoder.dateDecodingStrategy = .custom { decoder in
+            let container = try decoder.singleValueContainer()
+            let string = try container.decode(String.self)
+            if let date = formatterWithFractional.date(from: string) ?? formatterBasic.date(from: string) {
+                return date
+            }
+            throw DecodingError.dataCorruptedError(in: container, debugDescription: "Invalid ISO8601 date: \(string)")
+        }
+        return decoder
+    }
+
+    static func validateResponse(_ response: URLResponse, data: Data, fallbackMessage: String) throws {
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw NetworkManager.NetworkError.invalidResponse
+        }
+        if httpResponse.statusCode == 401 || httpResponse.statusCode == 403 {
+            throw NetworkManager.NetworkError.unauthorized
+        }
+        guard (200...299).contains(httpResponse.statusCode) else {
+            if let serverMessage = decodeServerError(data) {
+                throw NetworkManager.NetworkError.serverError(serverMessage)
+            }
+            throw NetworkManager.NetworkError.serverError("\(fallbackMessage) (HTTP \(httpResponse.statusCode))")
+        }
+    }
+}

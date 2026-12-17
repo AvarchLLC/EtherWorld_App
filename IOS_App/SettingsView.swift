@@ -195,6 +195,8 @@ struct SettingsView: View {
                         syncPreferences()
                         AnalyticsManager.shared.setEnabled(analyticsEnabled)
                     }
+
+                    BlockedUsersRow()
                 } header: {
                     Text(LocalizedStringKey("settings.privacy.section"))
                 }

@@ -158,6 +158,12 @@ struct ArticleDetailView: View {
 
                         if canReadFullArticle {
                             DynamicHTMLContentView(html: detailVM.article.displayContent)
+                            if detailVM.article.isPublic {
+                                ArticleCommentsSection(
+                                    slug: detailVM.article.resolvedSlug,
+                                    onRequestSignIn: { showingLoginSheet = true }
+                                )
+                            }
                         } else {
                             membersOnlyCard
                         }

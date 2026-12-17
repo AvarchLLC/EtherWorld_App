@@ -399,6 +399,8 @@ struct SettingsSectionsView: View {
             .onChange(of: analyticsEnabled) { _, _ in
                 HapticFeedback.light()
             }
+
+            BlockedUsersRow()
         } header: {
             Text(LocalizedStringKey("settings.privacy.section"))
         }
