@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		B4E4C44D30D4711800E2D98A /* Config.xcconfig in Resources */ = {isa = PBXBuildFile; fileRef = B4E4C44C30D4711800E2D98A /* Config.xcconfig */; };
 		FEFA00012FABCDEF00000001 /* FirebaseAuth in Frameworks */ = {isa = PBXBuildFile; productRef = FEFA10012FABCDEF00000001 /* FirebaseAuth */; };
 		FEFA00022FABCDEF00000002 /* FirebaseCore in Frameworks */ = {isa = PBXBuildFile; productRef = FEFA10022FABCDEF00000002 /* FirebaseCore */; };
 /* End PBXBuildFile section */
@@ -29,6 +30,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		B4E4C44C30D4711800E2D98A /* Config.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config.xcconfig; sourceTree = "<group>"; };
 		FE9596F92F0B6C3F007FF60C /* EtherWorld.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = EtherWorld.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		FE9597082F0B6C40007FF60C /* EtherWorld.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = EtherWorld.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		FE9597122F0B6C40007FF60C /* EtherWorld.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = EtherWorld.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -85,6 +87,7 @@
 				FE9596FB2F0B6C3F007FF60C /* IOS_App */,
 				FE95970B2F0B6C40007FF60C /* IOS_AppTests */,
 				FE9597152F0B6C40007FF60C /* IOS_AppUITests */,
+				B4E4C44C30D4711800E2D98A /* Config.xcconfig */,
 				FE9596FA2F0B6C3F007FF60C /* Products */,
 			);
 			sourceTree = "<group>";
@@ -216,6 +219,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				B4E4C44D30D4711800E2D98A /* Config.xcconfig in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -275,6 +279,7 @@
 /* Begin XCBuildConfiguration section */
 		FE95971A2F0B6C40007FF60C /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = B4E4C44C30D4711800E2D98A /* Config.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
@@ -339,6 +344,7 @@
 		};
 		FE95971B2F0B6C40007FF60C /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = B4E4C44C30D4711800E2D98A /* Config.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
@@ -407,6 +413,7 @@
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "IOS-App-Info.plist";
 				INFOPLIST_KEY_BGTaskSchedulerPermittedIdentifiers = co.etherworld.refresh;
+				INFOPLIST_KEY_CFBundleDisplayName = EtherWorld;
 				INFOPLIST_KEY_CFBundleURLTypes = "{\n    CFBundleURLName = etherworld;\n    CFBundleURLSchemes = (\n        etherworld,\n        com.googleusercontent.apps.792420110202-cn5pe92j0fjf94d4ee7lvlducjvk826m\n    );\n}";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
@@ -422,6 +429,10 @@
 				PRODUCT_BUNDLE_IDENTIFIER = co.etherworld.app;
 				PRODUCT_NAME = EtherWorld;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -444,6 +455,7 @@
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "IOS-App-Info.plist";
 				INFOPLIST_KEY_BGTaskSchedulerPermittedIdentifiers = co.etherworld.refresh;
+				INFOPLIST_KEY_CFBundleDisplayName = EtherWorld;
 				INFOPLIST_KEY_CFBundleURLTypes = "{\n    CFBundleURLName = etherworld;\n    CFBundleURLSchemes = (\n        etherworld,\n        com.googleusercontent.apps.792420110202-cn5pe92j0fjf94d4ee7lvlducjvk826m\n    );\n}";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
@@ -459,6 +471,10 @@
 				PRODUCT_BUNDLE_IDENTIFIER = co.etherworld.app;
 				PRODUCT_NAME = EtherWorld;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
 				SWIFT_EMIT_LOC_STRINGS = YES;
