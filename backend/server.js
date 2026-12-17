@@ -62,7 +62,10 @@ const validateEnvironment = () => {
 validateEnvironment();
 
 // Middleware
-app.use(cors());
+app.use(cors({
+  origin: (origin, cb) => cb(null, true),
+  credentials: true
+}));
 app.use(express.json());
 
 // Rest compatibility routes replacing Supabase
@@ -440,11 +443,35 @@ app.post('/auth/verify-otp', async (req, res) => {
 
     // Success - remove OTP and create session token
     await deleteOTP(emailLower);
-    const token = Buffer.from(JSON.stringify({ email: emailLower, iat: Date.now(), exp: Date.now() + 30 * 24 * 60 * 60 * 1000 })).toString('base64');
+    const expiresAtMs = Date.now() + 30 * 24 * 60 * 60 * 1000;
+    const user = {
+      id: Buffer.from(emailLower).toString('base64').substring(0, 16),
+      email: emailLower,
+      name: email.split('@')[0],
+      authProvider: 'email',
+      createdAt: new Date().toISOString()
+    };
+    const token = Buffer.from(JSON.stringify({ email: emailLower, iat: Date.now(), exp: expiresAtMs })).toString('base64');
+    const signedSession = signSessionToken({ ...user, exp: expiresAtMs });
+
+    res.cookie('ew_session', signedSession, {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: process.env.NODE_ENV === 'production',
+      path: '/',
+      maxAge: 30 * 24 * 60 * 60 * 1000
+    });
+
+    if (req.body && req.body.subscribe) {
+      syncNewsletterOptIn(emailLower, user.name).catch((err) => {
+        console.warn('Newsletter sync warning:', err.message);
+      });
+    }
+
     const response = {
       token,
-      user: { id: Buffer.from(emailLower).toString('base64').substring(0,16), email: emailLower, name: email.split('@')[0], authProvider: 'email', createdAt: new Date().toISOString() },
-      expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()
+      user,
+      expiresAt: new Date(expiresAtMs).toISOString()
     };
 
     console.log(`✅ User verified: ${email}`);
@@ -453,6 +480,92 @@ app.post('/auth/verify-otp', async (req, res) => {
     console.error('Error verifying OTP:', error);
     res.status(500).json({ error: 'Failed to verify OTP' });
   }
+});
+
+function signSessionToken(payload) {
+  const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url');
+  const sig = crypto.createHmac('sha256', OTP_HMAC_SECRET).update(encoded).digest('base64url');
+  return `${encoded}.${sig}`;
+}
+
+function verifySessionToken(token) {
+  if (!token || typeof token !== 'string' || !token.includes('.')) return null;
+  const [encoded, sig] = token.split('.');
+  if (!encoded || !sig) return null;
+  const expected = crypto.createHmac('sha256', OTP_HMAC_SECRET).update(encoded).digest('base64url');
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  try {
+    const payload = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
+    if (!payload.exp || Date.now() > payload.exp) return null;
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+function parseCookies(req) {
+  const raw = req.headers.cookie || '';
+  const out = {};
+  for (const part of raw.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx > 0) {
+      const k = part.slice(0, idx).trim();
+      const v = part.slice(idx + 1).trim();
+      out[k] = decodeURIComponent(v);
+    }
+  }
+  return out;
+}
+
+async function syncNewsletterOptIn(email, name) {
+  try {
+    const db = require('./db');
+    await db.query(
+      `INSERT INTO newsletter_subscribers (email, name, subscribed, auth_method)
+       VALUES ($1, $2, true, 'email')
+       ON CONFLICT (email) DO UPDATE SET subscribed = true, name = COALESCE(EXCLUDED.name, newsletter_subscribers.name)`,
+      [email, name]
+    );
+  } catch (err) {
+    console.warn('Postgres newsletter upsert skipped:', err.message);
+  }
+
+  const adminKey = process.env.GHOST_ADMIN_API_KEY;
+  const ghostUrl = process.env.GHOST_URL || 'https://etherworld.co';
+  if (!adminKey || !adminKey.includes(':')) return;
+
+  const [id, secret] = adminKey.split(':');
+  const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const now = Math.floor(Date.now() / 1000);
+  const data = `${b64({ alg: 'HS256', typ: 'JWT', kid: id })}.${b64({ iat: now, exp: now + 300, aud: '/admin/' })}`;
+  const sig = crypto.createHmac('sha256', Buffer.from(secret, 'hex')).update(data).digest('base64url');
+  await fetch(`${ghostUrl}/ghost/api/admin/members/`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Ghost ${data}.${sig}`,
+      'Accept-Version': 'v6.0',
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({ members: [{ email, name }] })
+  }).catch(() => {});
+}
+
+// GET /auth/me
+app.get('/auth/me', (req, res) => {
+  const cookies = parseCookies(req);
+  const authHeader = req.headers.authorization || '';
+  const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;
+  const user = verifySessionToken(cookies.ew_session || bearer);
+  if (!user) return res.status(401).json({ authenticated: false, user: null });
+  return res.json({ authenticated: true, user });
+});
+
+// POST /auth/logout
+app.post('/auth/logout', (req, res) => {
+  res.clearCookie('ew_session', { path: '/' });
+  res.json({ success: true });
 });
 
 // Health check
