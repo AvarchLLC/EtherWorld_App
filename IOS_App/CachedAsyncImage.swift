@@ -56,21 +56,27 @@ struct CachedAsyncImage<Content: View, Placeholder: View>: View {
                 return diskCached
             }
             
-            // Download from network using shared connection pool
-            do {
-                let (data, _) = try await URLSession.shared.data(from: url)
-                if let downloaded = UIImage(data: data) {
-                    let optimized = Self.optimizeImageSync(downloaded)
-                    // Cache to disk
-                    Self.saveToDiskSync(image: optimized, url: url)
-                    // Cache to memory
-                    Task { @MainActor in
-                        ImageCache.shared.set(optimized, forKey: url.absoluteString)
+            // Download from network using shared connection pool (use Ghost's w600/webp resizer when available)
+            let fetchURL = Self.optimizedGhostURL(url)
+            for candidateURL in (fetchURL == url ? [url] : [fetchURL, url]) {
+                do {
+                    let (data, response) = try await URLSession.shared.data(from: candidateURL)
+                    if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+                        continue
                     }
-                    return optimized
+                    if let downloaded = UIImage(data: data) {
+                        let optimized = Self.optimizeImageSync(downloaded)
+                        // Cache to disk
+                        Self.saveToDiskSync(image: optimized, url: url)
+                        // Cache to memory
+                        Task { @MainActor in
+                            ImageCache.shared.set(optimized, forKey: url.absoluteString)
+                        }
+                        return optimized
+                    }
+                } catch {
+                    // Try fallback URL if any
                 }
-            } catch {
-                // Fail silently
             }
             return nil
         }.value
@@ -81,6 +87,20 @@ struct CachedAsyncImage<Content: View, Placeholder: View>: View {
         isLoading = false
     }
     
+    private static func optimizedGhostURL(_ url: URL) -> URL {
+        let path = url.path
+        guard path.hasPrefix("/content/images/"),
+              !path.hasPrefix("/content/images/size/"),
+              !path.hasSuffix(".svg"),
+              !path.hasSuffix(".gif"),
+              var comps = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+            return url
+        }
+        let suffix = String(path.dropFirst("/content/images/".count))
+        comps.path = "/content/images/size/w600/format/webp/\(suffix)"
+        return comps.url ?? url
+    }
+
     private static func loadFromDiskSync(url: URL) -> UIImage? {
         let cacheDir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first!
         let fileName = url.absoluteString.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? UUID().uuidString
