@@ -24,21 +24,39 @@ final class AudioReaderManager: NSObject, ObservableObject {
     private var utteranceStartOffsets: [ObjectIdentifier: Int] = [:]
     private var lastUtteranceId: ObjectIdentifier?
 
+    private let audioSessionQueue = DispatchQueue(label: "co.etherworld.audiosession", qos: .userInitiated)
+
     override init() {
         super.init()
         synthesizer.delegate = self
         configureAudioSession()
     }
 
-    private func configureAudioSession() {
-        do {
-            try AVAudioSession.sharedInstance().setCategory(
-                .playback,
-                mode: .spokenAudio,
-                options: [.duckOthers, .interruptSpokenAudioAndMixWithOthers]
-            )
-        } catch {
-            print("⚠️ Audio session config failed: \(error)")
+    private func configureAudioSession(activate: Bool? = nil) {
+        audioSessionQueue.async {
+            let session = AVAudioSession.sharedInstance()
+            do {
+                try session.setCategory(
+                    .playback,
+                    mode: .spokenAudio,
+                    options: [.duckOthers, .interruptSpokenAudioAndMixWithOthers]
+                )
+                if let activate {
+                    if activate {
+                        try session.setActive(true)
+                    } else {
+                        try session.setActive(false, options: [.notifyOthersOnDeactivation])
+                    }
+                }
+            } catch {
+                print("⚠️ Audio session config failed: \(error)")
+            }
+        }
+    }
+
+    private func deactivateAudioSession() {
+        audioSessionQueue.async {
+            try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
         }
     }
 
@@ -135,8 +153,7 @@ final class AudioReaderManager: NSObject, ObservableObject {
         totalCharacters = max(paragraphs.reduce(0) { $0 + $1.count }, 1)
         spokenCharacters = 0
         progress = 0
-        configureAudioSession()
-        try? AVAudioSession.sharedInstance().setActive(true)
+        configureAudioSession(activate: true)
 
         var offset = 0
         let indexed = paragraphs.map { text -> (offset: Int, text: String) in
@@ -157,8 +174,7 @@ final class AudioReaderManager: NSObject, ObservableObject {
 
     func resume() {
         guard synthesizer.isPaused else { return }
-        configureAudioSession()
-        try? AVAudioSession.sharedInstance().setActive(true)
+        configureAudioSession(activate: true)
         synthesizer.continueSpeaking()
         isPaused = false
         isPlaying = true
@@ -177,7 +193,7 @@ final class AudioReaderManager: NSObject, ObservableObject {
         currentParagraphs = []
         spokenCharacters = 0
         progress = 0
-        try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
+        deactivateAudioSession()
     }
 
     func setRate(_ newRate: Float) {
@@ -310,7 +326,7 @@ extension AudioReaderManager: AVSpeechSynthesizerDelegate {
             self.isPlaying = false
             self.isPaused = false
             self.progress = 1.0
-            try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
+            self.deactivateAudioSession()
         }
     }
 
